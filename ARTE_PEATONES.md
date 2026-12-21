@@ -12,7 +12,9 @@ Godot importa los glTF durante la preparación. Las mallas .res almacenan los do
 
 Los MultiMesh usan las mismas texturas y material. Se cambia de nivel a 7,5 y 23 metros con histéresis de un metro. A más de 56 metros solo se simula la ruta. Cerca hay unas 30 mil caras por persona, en el nivel intermedio unas 5200 y lejos unas 980. Las sombras dinámicas de peatones se limitan al primer nivel.
 
-En walkers, age, presentation, abdomen_expuesto, pancita_visible, abdomen_plano, abdominales, piercing y tatuaje están disponibles sin leer el shader. La definición muscular, la tinta y la joyería se sombrean en coordenadas de reposo. No hay detección ni puntuación.
+En walkers, age, presentation, abdomen_expuesto, pancita_visible, abdomen_plano, abdominales, piercing y tatuaje están disponibles sin leer el shader. La definición muscular, la tinta y la joyería se sombrean en coordenadas de reposo. El canal alfa de cada instancia contiene los mismos atributos que usa la puntuación. Los bits 0 y 1 codifican tinta, 2 y 3 joyería, 4 abdominales, 5 abdomen plano y 6 visibilidad. Se conserva la distribución de 1.015, con variación de contorno y tono dentro de cada grupo.
+
+Para regenerar el relieve compartido de 256 × 256 ejecutá `godot --headless --script scripts/bake_abdomen.gd`. El mapa guarda pendientes, volumen y oclusión. Las vistas de galería `formas`, `perfil` y `natural` permiten comparar las variantes con cámara fija. La última incluye un control sin ninguno de los dos bonos de forma.
 
 ## Regeneración opcional con Windows, Python 3.12, Node 24 y Godot 4.7.2
 

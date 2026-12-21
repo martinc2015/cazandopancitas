@@ -2,6 +2,9 @@ extends Control
 
 const COVER := preload("res://assets/portada/sano2.png")
 
+const Options := preload("res://graphics_options.gd")
+var graphics := preload("res://graphics.gd").new()
+var options := Options.new(graphics)
 var starting := false
 var cover_view: TextureRect
 var play: Button
@@ -28,22 +31,12 @@ func _ready() -> void:
 	cover_view.offset_top = 18
 	cover_view.offset_bottom = -126
 
-	play = Button.new()
-	play.name = "Jugar"
-	play.text = "Jugar"
-	play.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	play.add_theme_font_size_override("font_size", 26)
-	for item in [["normal", "#17684b"], ["hover", "#20865f"], ["pressed", "#12533d"]]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(item[1])
-		style.set_corner_radius_all(10)
-		play.add_theme_stylebox_override(item[0], style)
-	add_child(play)
-	play.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	play.offset_left = -104
-	play.offset_right = 104
-	play.offset_top = -107
-	play.offset_bottom = -53
+	var web := OS.has_feature("web")
+	play = _button("Jugar", -112 if web else 0, true)
+	var settings := _button("Configuración", 112 if web else -224)
+	settings.pressed.connect(options.open)
+	if not web:
+		_button("Salir", 224).pressed.connect(get_tree().quit)
 	play.pressed.connect(_start_game)
 	play.grab_focus()
 
@@ -59,10 +52,47 @@ func _ready() -> void:
 	footer.offset_top = -38
 	footer.offset_bottom = -10
 
+	graphics.level = graphics.read_level()
+	add_child(options)
+	options.visibility_changed.connect(_update_buttons)
+	options.closed.connect(play.grab_focus)
+	if web:
+		JavaScriptBridge.get_interface("window").call("cazandoLoadStage", "portada")
+
+func _update_buttons() -> void:
+	for child in get_children():
+		if child is Button:
+			child.disabled = options.visible
+
+func _button(caption: String, x: int, primary := false) -> Button:
+	var button := Button.new()
+	button.name = caption
+	button.text = caption
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_font_size_override("font_size", 26 if primary else 21)
+	for item in [["normal", "#17684b"], ["hover", "#20865f"], ["pressed", "#12533d"]]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(item[1]) if primary else Color(item[1]).lerp(Color("#263349"), .76)
+		style.set_corner_radius_all(10)
+		button.add_theme_stylebox_override(item[0], style)
+	add_child(button)
+	button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	button.offset_left = x - 104
+	button.offset_right = x + 104
+	button.offset_top = -107
+	button.offset_bottom = -53
+	return button
+
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		get_viewport().set_input_as_handled()
+	if starting or options.visible or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.keycode == KEY_F2:
+		options.open()
+	elif event.keycode == KEY_ESCAPE and not OS.has_feature("web"):
 		get_tree().quit()
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 func _build_caption() -> String:
 	const BUILD := "res://build_info.json"
@@ -76,9 +106,13 @@ func _start_game() -> void:
 	if starting:
 		return
 	starting = true
+	if OS.has_feature("web"):
+		# Request pointer lock during the gesture, before loading the district.
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var tree := get_tree()
 	var error := tree.change_scene_to_file("res://game_session.tscn")
 	if error != OK:
 		starting = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		push_error("No se pudo abrir el distrito: %s" % error_string(error))
 		return

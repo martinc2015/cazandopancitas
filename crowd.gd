@@ -31,6 +31,7 @@ static func material() -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://people.gdshader")
 	mat.set_shader_parameter("atlas",load("res://assets/peatones/atlas.webp"))
+	mat.set_shader_parameter("abdomen_map",load("res://assets/peatones/abdomen.res"))
 	mat.set_shader_parameter("walk",load("res://assets/peatones/walk.res"))
 	mat.set_shader_parameter("fade_range", Vector2(FADE_START, FADE_END))
 	return mat
@@ -95,7 +96,7 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 			"tall":rng.randf_range(0.92,1.07) * (0.98 if appearance.presentation == "mujer" else 1.03),
 			"wide":rng.randf_range(0.94,1.09)},true)
 		route.merge(marks,true)
-		route.gait = Color(rng.randf(),route.speed/(1.23*route.wide),rng.randf(),float(marks.adornment)/32.0)
+		route.gait = Color(rng.randf(),route.speed/(1.23*route.wide),rng.randf(),appearance_code(marks))
 		walkers.append(route)
 
 # Draw from independent paired lanes, with longitudinal spacing inside a lane
@@ -361,7 +362,14 @@ func _look(style: int) -> Dictionary:
 	return {"garment":GARMENTS[style],"age":AGES[style],"adult":true,
 		"presentation":"mujer" if style%2==0 else "hombre","abdomen_expuesto":GARMENTS[style]=="deportivo"}
 
-# Independent, deterministic visual traits, suitable for game logic later.
+# Seven bits fit in the existing MultiMesh channel, including on Compatibility.
+static func appearance_code(marks: Dictionary) -> float:
+	if not marks.pancita_visible:
+		return 0.0
+	var bits := 64 | (32 if marks.abdomen_plano else 0) | (16 if marks.abdominales else 0)
+	bits |= PIERCINGS.find(marks.piercing)*4 | TATTOOS.find(marks.tatuaje)
+	return float(bits)/128.0
+
 func abdomen_details(serial: int, visible: bool) -> Dictionary:
 	var roll := absi((serial*17431) ^ (serial*serial*19) ^ (serial>>2))
 	var athletic := visible and roll % 9 < 3

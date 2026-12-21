@@ -10,6 +10,7 @@ var wants_control := false
 var web_lock_wait := 0.0
 var window_mouse := OS.get_name() == "Windows" and DisplayServer.get_name() != "headless"
 var mouse_anchor := Vector2.ZERO
+signal pause_requested
 signal state_changed(locked: bool)
 
 func _ready() -> void:
@@ -81,12 +82,7 @@ func _on_focus_exited() -> void:
 func _input(event: InputEvent) -> void:
 	if options_open:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		get_viewport().set_input_as_handled()
-		set_locked(false)
-		if not OS.has_feature("web"):
-			get_tree().quit()
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not locked:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not locked:
 		set_locked(true)
 	elif event is InputEventMouseMotion and locked:
 		_look_with_mouse(event)
@@ -121,7 +117,8 @@ func _physics_process(delta: float) -> void:
 			else:
 				web_lock_wait = maxf(0.0, web_lock_wait - delta)
 		elif locked and not captured:
-			set_locked(false)
+			# Escape may be consumed by the browser.
+			pause_requested.emit()
 	if not is_on_floor():
 		velocity.y -= 16.0 * delta
 	var axis := Vector2.ZERO

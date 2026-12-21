@@ -16,7 +16,7 @@ func settle() -> void:
 
 func run() -> void:
 	for method in ["key", "mouse"]:
-		change_scene_to_file("res://main_menu.tscn")
+		change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 		await scene_changed
 		await settle()
 		var menu := current_scene
@@ -28,6 +28,13 @@ func run() -> void:
 		check(not footer.text.is_empty(), "Falta el pie de versión")
 		check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Cursor capturado antes de Jugar")
 		check(play.has_focus(), "Jugar sin foco de teclado")
+		check(menu.has_node("Salir") == (not OS.has_feature("web")), "Salir en plataforma incorrecta")
+		menu.get_node("Configuración").pressed.emit()
+		var options = menu.get_node("OpcionesGraficas")
+		check(options.visible and options.choices[menu.graphics.read_level()].button_pressed, "Perfil inicial")
+		options.close()
+		await settle()
+		check(play.has_focus(), "Falta foco al cerrar configuración")
 		if method == "key" and DisplayServer.get_name() != "headless" and OS.has_environment("CAZANDO_MENU_CAPTURE"):
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png(OS.get_environment("CAZANDO_MENU_CAPTURE"))

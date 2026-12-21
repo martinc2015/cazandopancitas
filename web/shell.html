@@ -187,20 +187,31 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
     return nativeFetch(request, init);
   };
   function finish() {
-    if (!booted || ready || failed || !window.cazandoCityReady) return;
+    if (!booted || ready || failed || !window.cazandoMenuReady) return;
     ready = true;
     clearTimeout(watchdog);
     window.fetch = nativeFetch;
     requestAnimationFrame(() => {
       window.cazandoReadyTime = performance.now();
-      status.remove();
+      status.hidden = true;
     });
   }
   window.cazandoLoadStage = key => {
     mark(key);
-    if (key === "ciudad_lista") { window.cazandoCityReady = true; finish(); return; }
+    if (key === "portada") {
+      window.cazandoMenuReady = true;
+      window.cazandoCityReady = false;
+      finish();
+      return;
+    }
+    if (key === "ciudad_lista") {
+      window.cazandoCityReady = true;
+      status.hidden = true;
+      clearTimeout(watchdog);
+      return;
+    }
     const stage = {preparacion:"Preparando el distrito…", edificios:"Armando la ciudad…", peatones:"Poblando las calles…"}[key];
-    if (stage) showPhase(stage);
+    if (stage) { status.hidden = false; showPhase(stage); }
   };
   retry.onclick = () => location.reload();
   const loader = document.createElement("script");

@@ -27,6 +27,11 @@ func run() -> void:
 	var eligible_count := 0
 	for npc in crowd.walkers:
 		ids[npc.serial] = true
+		var bits := roundi(npc.gait.a * 128)
+		check(bool(bits & 64) == npc.pancita_visible and bool(bits & 32) == npc.abdomen_plano
+			and bool(bits & 16) == npc.abdominales, "Tipo de abdomen enviado al shader")
+		check(crowd.PIERCINGS[(bits >> 2) & 3] == npc.piercing and crowd.TATTOOS[bits & 3] == npc.tatuaje,
+			"Accesorios enviados al shader")
 		if detector.eligible(npc):
 			eligible_count += 1
 			check(npc.type % 2 == 0 and crowd.GARMENTS[npc.type] == "deportivo", "Atributos y ropa coinciden")

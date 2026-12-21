@@ -46,6 +46,7 @@ func setup(the_player: CharacterBody3D, the_people: Node3D) -> void:
 	player.state_changed.connect(_control_changed)
 
 func _control_changed(locked: bool) -> void:
+	visible = locked
 	if not locked:
 		_reset()
 	elif hint_pending:

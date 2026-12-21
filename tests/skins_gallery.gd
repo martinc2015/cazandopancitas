@@ -23,6 +23,9 @@ const REVIEW := [
 	["cloth",[1,3],1.18,.93,-.24],
 	["shoe",[0,3],.153,.48,-.65],
 	["torso",[0,2,4],1.086,.64,.0],
+	["formas",[0,2],1.088,.64,.0],
+	["perfil",[12,16],1.088,.64,-.62],
+	["natural",[4,2],1.088,.64,.0],
 	["stride",[0,1,8],.88,1.97,1.32],
 	["walk",[0,4,10],.88,1.97,-.35],
 ]
@@ -165,12 +168,21 @@ func gallery(catalog: Array, material: Material, folder: String, cases := CASES)
 				batch.mesh = catalog[styles[i]][level]
 				batch.instance_count = 1
 				var marks: float = [5.0,26.0,15.0][i%3] if scene[0] in ["08-piercing-tatuaje","torso"] else 0.0
-				batch.set_instance_custom_data(0,Color(float(i)*.20,.73,.14,marks/32.0))
+				if scene[0] in ["formas","perfil","natural"]:
+					marks = 0.0 if i == 0 or scene[0] == "natural" else 16.0
+				var exposed: bool = Crowd.GARMENTS[styles[i]] == "deportivo"
+				var flat: bool = marks < 16.0 and not (scene[0] == "natural" and i == 1)
+				var code := Crowd.appearance_code({"pancita_visible":exposed, "abdomen_plano":flat,
+					"abdominales":marks>=16.0, "piercing":Crowd.PIERCINGS[int(marks/4)%4],
+					"tatuaje":Crowd.TATTOOS[int(marks)%4]})
+				batch.set_instance_custom_data(0,Color(float(i)*.20,.73,.14,code))
 				batch.set_instance_transform(0,Transform3D.IDENTITY)
 				model.multimesh = batch
 				model.material_override = material
 				actors.add_child(model)
 				model.position.x = (float(i)-float(styles.size()-1)/2.0)*maxf(zoom*.48,.36 if scene[0].begins_with("08") or scene[0]=="torso" else (.245 if scene[0]=="face" else .30))
+				if scene[0] in ["formas","perfil","natural"]:
+					model.position.x = (float(i)-.5)*.56
 				model.rotation.y = scene[4]
 			cam.size = zoom
 			var distance: float = [2.5,28.0,13.0][level]

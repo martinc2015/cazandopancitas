@@ -15,12 +15,16 @@ const WEB := [
 	[2048, 68, 1, 0.46, 38, Viewport.MSAA_4X, 0.0, Vector3(8, 24, 56)],
 ]
 
-var config_path := "user://graphics.cfg"
+const DEFAULT_PATH := "user://graphics.cfg"
+static var session_level := -1
+var config_path := DEFAULT_PATH
 var level := 1
 var web := OS.has_feature("web")
 var section := "web" if web else "windows"
 
 func read_level() -> int:
+	if config_path == DEFAULT_PATH and session_level >= 0:
+		return session_level
 	var config := ConfigFile.new()
 	if config.load(config_path) == OK:
 		var value = config.get_value(section, "quality", 1)
@@ -32,7 +36,10 @@ func save_level() -> Error:
 	var config := ConfigFile.new()
 	config.load(config_path)
 	config.set_value(section, "quality", level)
-	return config.save(config_path)
+	var result := config.save(config_path)
+	if config_path == DEFAULT_PATH:
+		session_level = level if result != OK else -1
+	return result
 
 func apply(city, quality: int) -> void:
 	level = clampi(quality, 0, LABELS.size()-1)

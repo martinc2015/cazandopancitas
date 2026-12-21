@@ -30,11 +30,15 @@ func frames(count: int) -> void:
 
 func run() -> void:
 	var gameplay := "--partida" in OS.get_cmdline_user_args()
-	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene") if gameplay else "res://main_menu.tscn")
+	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await scene_changed
 	await frames(3)
+	check(current_scene.scene_file_path == "res://main_menu.tscn", "Falta la portada de inicio")
 	if gameplay:
-		check(current_scene.scene_file_path == "res://game_session.tscn", "El arranque no entra directo al distrito")
+		current_scene.get_node("Jugar").pressed.emit()
+		await scene_changed
+		await frames(3)
+		check(current_scene.scene_file_path == "res://game_session.tscn", "Jugar no entra al distrito")
 		var player = current_scene.get_node_or_null("Distrito/Explorador")
 		if player == null:
 			quit(1)
@@ -59,8 +63,26 @@ func run() -> void:
 		send_mouse(Vector2(-200.0,0.0))
 		check(not player.transform.basis.is_equal_approx(prior), "El ratón ya no mueve la cámara al retomar")
 		print("MOUSE LOOK Y RECAPTURA: OK")
-	else:
-		check(current_scene.scene_file_path == "res://main_menu.tscn", "Falta la portada")
+		var hud = current_scene.get_node("Distrito/Pausa")
+		var crowd = current_scene.get_node("Distrito/Peatones")
+		send_key(KEY_ESCAPE,true)
+		send_key(KEY_ESCAPE,false)
+		var clock: float = crowd.walk_time
+		await frames(4)
+		check(paused and hud.pause_panel.visible and not player.locked, "Esc debe pausar")
+		check(crowd.walk_time == clock, "La multitud sigue avanzando en pausa")
+		send_key(KEY_F2,true)
+		check(hud.options.visible, "Falta configuración en pausa")
+		send_key(KEY_ESCAPE,true)
+		check(paused and hud.pause_panel.visible and not hud.options.visible, "Cerrar configuración perdió la pausa")
+		send_key(KEY_ESCAPE,true)
+		check(not paused and player.locked, "No reanuda con Esc")
+		send_key(KEY_ESCAPE,true)
+		hud.pause_panel.find_child("Menú principal",true,false).pressed.emit()
+		await scene_changed
+		await frames(3)
+		check(not paused and current_scene.has_node("Jugar"), "No volvió a la portada")
+		print("PAUSA Y REGRESO AL MENÚ: ", "OK" if failures == 0 else "ERROR")
 	send_key(KEY_ESCAPE,false)
 	send_key(KEY_ESCAPE,true,true)
 	await frames(3)

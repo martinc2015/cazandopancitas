@@ -11,7 +11,9 @@ uniform highp sampler2D walk : filter_nearest, repeat_disable;
 varying vec3 surface_pos;
 varying float style;
 varying float fabric;
-varying float adornment;
+uniform sampler2D abdomen_map : filter_linear_mipmap, repeat_disable;
+varying flat float adornment;
+varying flat float variation;
 mat4 pose(int bone,int frame){
 	int x=bone*3;
 	return transpose(mat4(texelFetch(walk,ivec2(x,frame),0),texelFetch(walk,ivec2(x+1,frame),0),texelFetch(walk,ivec2(x+2,frame),0),vec4(0,0,0,1)));
@@ -23,7 +25,23 @@ void vertex(){
 	surface_pos=VERTEX;
 	style=floor(UV2.x/256.0);
 	fabric=floor(UV2.y/256.0);
-	adornment=round(INSTANCE_CUSTOM.a*32.0);
+	adornment=round(INSTANCE_CUSTOM.a*128.0);
+	variation=fract(INSTANCE_CUSTOM.r*5.7+INSTANCE_CUSTOM.b*.71+style*.37);
+	// Shape the trunk in bind pose. Keep the tracked navel and both hems fixed.
+	if(adornment>=64. && fabric==0. && VERTEX.y>.91 && VERTEX.y<1.24 && abs(VERTEX.x)<.22){
+		float y=VERTEX.y;
+		float flat_belly=step(32.,mod(adornment,64.));
+		float trained=step(16.,mod(adornment,32.));
+		float shape=max(flat_belly,trained);
+		float torso=1.-smoothstep(.17,.22,abs(VERTEX.x));
+		float waist=smoothstep(.985,1.116,y)*(1.-smoothstep(1.116,1.217,y));
+		float taper=(.012+shape*(.022+.039*variation))*torso;
+		VERTEX.x*=1.-waist*taper;
+		float lower=smoothstep(.974,1.025,y)*(1.-smoothstep(1.025,1.073,y));
+		VERTEX.z+=lower*(.004-shape*(.010+.003*variation))*smoothstep(.08,.146,VERTEX.z)*torso;
+		// Keep the hip inside the waistband as the pelvis turns.
+		VERTEX.x*=1.-.024*smoothstep(.91,.946,y)*(1.-smoothstep(.964,1.015,y))*torso;
+	}
 	if(VERTEX.y>1.5 && (fabric<.5 || fabric>5.5)){
 		float period=3.1+2.2*INSTANCE_CUSTOM.b;
 		float elapsed=mod(TIME+INSTANCE_CUSTOM.r*period+style*.47,period);
@@ -114,6 +132,7 @@ void fragment(){
 		rough=clamp(.55-.11*micro.b,.42,.69);
 		spec=.24;
 		tint*=vec3(.925,.818,.778);
+		if(adornment>=64.) tint*=mix(vec3(.88,.81,.77),vec3(1.05,1.04,1.02),variation);
 		tint+=tint*vec3(.17,.073,.047)*soft;
 		if(fine_detail){
 			// Attenuate pore detail once the pixel footprint exceeds a millimetre.
@@ -148,21 +167,35 @@ void fragment(){
 		spec=.23;
 		if(style==2.0 || style==12.0 || style==18.0) tint*=vec3(1.85,1.24,.95);
 	}
-	if(fabric<.5 && detail>.01 && p.z>.06 && p.y>.93 && p.y<1.21 && abs(p.x)<.14){
-		p.y+=.055;
-		vec2 navel=vec2(p.x,p.y-1.128);
-		float cavity=length(navel*vec2(1.28,.87));
-		float dip=1.-smoothstep(.002,.010,cavity);
-		float lip=1.-smoothstep(.0,.003,abs(cavity-.009));
-		tint*=1.+detail*(-.49*dip+.13*lip*clamp(-navel.y*130.,-1.,1.));
+	if(adornment>=64. && fabric<.5 && detail>.01 && p.z>.055 && p.y>.94 && p.y<1.24 && abs(p.x)<.166){
+		vec2 navel=vec2(p.x,p.y-1.073);
+		float trained=step(16.,mod(adornment,32.));
+		float flat_belly=step(32.,mod(adornment,64.));
+		float definition=mix(.06+(.10+.20*variation)*flat_belly,.82+.25*variation,trained);
+		float front=detail*smoothstep(.055,.115,p.z)*(1.-smoothstep(.13,.164,abs(p.x)));
+		vec2 coord=navel*vec2(1.06-.12*variation,.97+.06*variation);
+		vec4 anatomy=texture(abdomen_map,.5+coord/.32,mip_bias);
+		// Convert rest-space slopes to a view-space surface gradient after skinning.
+		vec3 dx=dFdx(VERTEX), dy=dFdy(VERTEX);
+		vec3 u=cross(dy,NORMAL), v=cross(NORMAL,dx);
+		float det=dot(dx,u);
+		vec2 slope=(anatomy.rg-vec2(.502))*definition;
+		vec2 pit=navel*vec2(1.16+.26*variation,.84);
+		pit.x+=.16*navel.y;
+		float cavity=length(pit);
+		float dip=1.-smoothstep(.002,.011,cavity);
+		float rim=1.-smoothstep(.0,.005,abs(cavity-.010));
+		slope+=pit*85.*(dip-.16*rim);
+		vec3 grad=u*dot(slope,dFdx(p.xy))+v*dot(slope,dFdy(p.xy));
+		NORMAL=normalize(NORMAL-front*grad*sign(det)/max(abs(det),1e-10));
+		float form=(.10*anatomy.b-.175*anatomy.a)*definition;
+		float occlusion=.49*dip+.13*rim*clamp(navel.y*115.,-1.,1.);
+		float seams=.19*smoothstep(1.178,1.219,p.y)+.16*(1.-smoothstep(.952,.992,p.y));
+		tint*=1.+front*(form-occlusion-seams)*(OUTPUT_IS_SRGB?.58:1.);
+		rough+=front*(.08*dip-.045*definition*anatomy.b);
 		float tattoo=mod(adornment,4.0);
 		float pierce=mod(floor(adornment/4.0),4.0);
-		if(adornment>=16.0){
-			float lobe=exp(-pow(abs(abs(p.x)-.035)*34.,2.));
-			float row=cos((p.y-1.148+abs(p.x)*.14)*97.0);
-			float falloff=smoothstep(1.068,1.146,p.y)*(1.0-smoothstep(1.22,1.27,p.y));
-			tint*=1.0+(0.21*row*lobe-.18*exp(-pow(abs(p.x)*81.,2.))-.10*exp(-pow(abs(abs(p.x)-.075)*88.,2.)))*detail*falloff;
-		}
+		p.y+=.055;
 		float ink=0.0;
 		if(tattoo>0.5 && tattoo<1.5){
 			vec2 q=vec2(p.x+0.052,p.y-1.154);

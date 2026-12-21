@@ -1,12 +1,16 @@
 extends CanvasLayer
-var options: ColorRect
-var choices: Array[Button] = []
-var status: Label
+const Options := preload("res://graphics_options.gd")
+var options: Options
+var from_pause := false
+var pause_panel: CenterContainer
+var resume: Button
 var shade: ColorRect
 var cross: Label
 var bottom: Label
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 2
 	shade = ColorRect.new()
 	shade.color = Color("#071019d9")
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -20,7 +24,7 @@ func _ready() -> void:
 	stack.add_theme_constant_override("separation", 15)
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cent.add_child(stack)
-	for item in [["N U E V O   D I S T R I T O     /     0 1", 16, Color("#6cebf1")], ["CAZANDO PANCITAS", 48, Color("#f0f6f7")], ["Exploración urbana en primera persona", 20, Color("#a5bccb")], [("Clic para mirar y jugar" if OS.has_feature("web") else "Volvé a la ventana para retomar"), 24, Color("#ffd78a")], ["F2  ·  Opciones gráficas    /    WASD o flechas  ·  Ratón para mirar  ·  Shift para correr  ·  Esc para %s" % ("liberar el ratón" if OS.has_feature("web") else "salir del juego"), 15, Color("#bcd3df")]]:
+	for item in [["N U E V O   D I S T R I T O     /     0 1", 16, Color("#6cebf1")], ["CAZANDO PANCITAS", 48, Color("#f0f6f7")], ["Exploración urbana en primera persona", 20, Color("#a5bccb")], [("Clic para mirar y jugar" if OS.has_feature("web") else "Volvé a la ventana para retomar"), 24, Color("#ffd78a")], ["F2  ·  Opciones gráficas    /    WASD o flechas  ·  Ratón para mirar  ·  Shift para correr  ·  Esc para pausar", 15, Color("#bcd3df")]]:
 		var label := Label.new()
 		label.text = item[0]
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -39,93 +43,100 @@ func _ready() -> void:
 	add_child(cross)
 	bottom = Label.new()
 	bottom.position = Vector2(24.0, 21.0)
-	bottom.text = "DISTRITO 01    /    F2  Opciones gráficas    /    Esc para %s" % ("liberar el ratón" if OS.has_feature("web") else "salir del juego")
+	bottom.text = "DISTRITO 01    /    F2  Opciones gráficas    /    Esc para pausar"
 	bottom.add_theme_color_override("font_color", Color("#d3e5e9"))
 	bottom.add_theme_constant_override("outline_size", 6)
 	bottom.add_theme_color_override("font_outline_color", Color("#172330"))
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bottom)
-	build_options()
+	pause_panel = CenterContainer.new()
+	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(pause_panel)
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#0a0e17f5")
+	style.set_corner_radius_all(14)
+	style.set_content_margin_all(28)
+	panel.add_theme_stylebox_override("panel", style)
+	pause_panel.add_child(panel)
+	var buttons := VBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 12)
+	panel.add_child(buttons)
+	var title := Label.new()
+	title.text = "Pausa"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 32)
+	buttons.add_child(title)
+	resume = _button(buttons, "Continuar", _resume)
+	_button(buttons, "Configuración", _configure)
+	_button(buttons, "Menú principal", _return_to_menu)
+	pause_panel.hide()
+	options = Options.new(get_parent().graphics)
+	add_child(options)
+	options.quality_changed.connect(func(index: int): get_parent().graphics.apply(get_parent(), index))
+	options.closed.connect(_close_options)
 	update_state(false)
 
+func _button(parent: Control, caption: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.name = caption
+	button.text = caption
+	button.custom_minimum_size = Vector2(300, 48)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
 func update_state(locked: bool) -> void:
-	shade.visible = not locked
+	shade.visible = not locked and not get_tree().paused
 	cross.visible = locked
 	bottom.visible = locked
 
-func build_options() -> void:
-	options = ColorRect.new()
-	options.color = Color("#071019e8")
-	options.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	options.hide()
-	add_child(options)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	options.add_child(center)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
-	center.add_child(box)
-	var graphics = get_parent().graphics
-	var platform := "WEB  /  WebGL 2.0" if graphics.web else "WINDOWS  /  " + RenderingServer.get_current_rendering_method().replace("forward_plus","Forward+").replace("gl_compatibility","Compatibility")
-	option_label(box, platform, 16, Color("#6cebf1"))
-	option_label(box, "Opciones gráficas", 36, Color.WHITE)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	box.add_child(row)
-	var group := ButtonGroup.new()
-	for i in 3:
-		var button := Button.new()
-		button.text = "%d   %s" % [i+1, graphics.LABELS[i]]
-		button.custom_minimum_size = Vector2(146,52)
-		button.toggle_mode = true
-		button.button_group = group
-		button.add_theme_color_override("font_pressed_color",Color("#6cebf1"))
-		button.pressed.connect(select_level.bind(i))
-		row.add_child(button)
-		choices.append(button)
-	status = option_label(box, "", 16, Color("#d3e5e9"))
-	var resume := Button.new()
-	resume.text = "Volver al juego   ·   F2"
-	resume.custom_minimum_size.y = 46
-	resume.pressed.connect(toggle_options)
-	box.add_child(resume)
+func _pause() -> void:
+	var player = get_parent().player
+	get_tree().paused = true
+	player.options_open = true
+	player.set_locked(false)
+	shade.hide()
+	pause_panel.show()
+	resume.grab_focus()
 
-func option_label(parent: Control, text: String, size: int, color: Color) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", color)
-	parent.add_child(label)
-	return label
+func _resume() -> void:
+	var player = get_parent().player
+	pause_panel.hide()
+	get_tree().paused = false
+	player.options_open = false
+	player.set_locked(true)
+	update_state(player.locked)
 
-func select_level(index: int) -> void:
-	var graphics = get_parent().graphics
-	graphics.apply(get_parent(), index)
-	choices[index].button_pressed = true
-	choices[index].grab_focus()
-	status.text = "Perfil %s guardado" % graphics.LABELS[index] if graphics.save_level() == OK else "Aplicado solo para esta sesión"
+func _configure() -> void:
+	from_pause = pause_panel.visible
+	if not from_pause:
+		_pause()
+	pause_panel.hide()
+	options.open()
 
-func toggle_options() -> void:
-	var city = get_parent()
-	options.visible = not options.visible
-	city.player.options_open = options.visible
-	city.player.set_locked(not options.visible)
-	update_state(city.player.locked)
-	if options.visible:
-		shade.hide()
-		var index: int = city.graphics.level
-		choices[index].button_pressed = true
-		choices[index].grab_focus()
-		status.text = "Perfil activo · %s" % city.graphics.LABELS[index]
+func _close_options() -> void:
+	if from_pause:
+		pause_panel.show()
+		resume.grab_focus()
+	else:
+		_resume()
+
+func _return_to_menu() -> void:
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://main_menu.tscn")
 
 func _input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:
+	if options.visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.keycode == KEY_F2 or (options.visible and event.keycode == KEY_ESCAPE):
-		toggle_options()
-	elif options.visible and event.keycode in [KEY_1,KEY_2,KEY_3]:
-		select_level(event.keycode - KEY_1)
+	if event.keycode == KEY_F2:
+		_configure()
+	elif event.keycode == KEY_ESCAPE:
+		if pause_panel.visible:
+			_resume()
+		else:
+			_pause()
 	else:
 		return
 	get_viewport().set_input_as_handled()

@@ -6,11 +6,11 @@ Prototipo de exploración urbana en primera persona. Mantené la mirada en el ab
 
 Ejecutá `JugarCazando.cmd` en Windows o importá `project.godot` en Godot 4.4 o posterior y presioná F5. El lanzador genera el pie de versión automáticamente desde el commit local si Python está instalado. El proyecto arranca en ventana; no pide pantalla completa.
 
-- El juego abre directamente en el distrito, sin pasar por la portada.
+- En la portada elegí Jugar con clic o Enter. Configuración permite elegir la calidad antes de entrar. En Windows también podés elegir Salir.
 - W, A, S, D o flechas: caminar.
-- Ratón: mirar libremente. Se activa al abrir la partida; si cambiás de ventana, se vuelve a activar al regresar.
+- Ratón: mirar libremente. En Windows se reactiva al volver a la ventana. Si el navegador pide autorización, hacé clic en el juego.
 - Shift: correr.
-- Esc: cerrar el juego.
+- Esc abre la pausa. Podés continuar, cambiar la configuración o volver al menú principal. Volver al menú termina la partida y reinicia los puntos al jugar de nuevo. En la portada de Windows, Esc cierra el juego.
 
 ## Opciones gráficas
 

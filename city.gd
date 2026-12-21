@@ -61,13 +61,17 @@ func _ready() -> void:
 			people.setup(player)
 	graphics.apply(self, graphics.read_level())
 	var hud := Splash.new()
+	hud.name = "Pausa"
 	add_child(hud)
 	player.state_changed.connect(hud.update_state)
+	player.pause_requested.connect(hud._pause)
 	var detection := Detection.new()
 	detection.name = "Deteccion"
 	add_child(detection)
 	detection.setup(player, get_node("Peatones"))
 	if OS.has_feature("web"):
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			player.set_locked(true)
 		show()
 		_web_loading("ciudad_lista")
 
