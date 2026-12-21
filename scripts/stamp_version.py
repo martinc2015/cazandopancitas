@@ -29,9 +29,10 @@ def version():
                         "HEAD", "--", WORKFLOW).splitlines()
     if not introductions:
         return "0.1-dev"
-    # Documentation-only pushes that skip CI do not publish a game version.
+    # Rebuilds marked [same version] still deploy with their own commit metadata.
     return format_version(int(git("rev-list", "--count", "--invert-grep", "--fixed-strings",
-                                  "--grep=[skip ci]", f"{introductions[-1]}..HEAD")))
+                                  "--grep=[skip ci]", "--grep=[same version]",
+                                  f"{introductions[-1]}..HEAD")))
 
 
 def author():

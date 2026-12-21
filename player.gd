@@ -8,6 +8,7 @@ var options_open := false
 var locked := false
 var wants_control := false
 var web_lock_wait := 0.0
+var web_free_look := false
 var window_mouse := OS.get_name() == "Windows" and DisplayServer.get_name() != "headless"
 var mouse_anchor := Vector2.ZERO
 signal pause_requested
@@ -35,14 +36,23 @@ func _ready() -> void:
 	get_window().focus_exited.connect(_on_focus_exited)
 	head.rotation.x = pitch
 
-func set_locked(value: bool) -> void:
+func set_locked(value: bool, resuming := false) -> void:
 	wants_control = value
 	if OS.has_feature("web"):
 		if value:
-			# A browser grants pointer lock asynchronously after this trusted click.
+			# Escape can resume play even when the browser requires a fresh click
+			# for unlimited mouse travel. Keep using relative motion on the canvas.
+			if resuming:
+				web_free_look = true
+				_set_locked_state(true)
+				var activation = JavaScriptBridge.get_interface("navigator").userActivation
+				if activation and not activation.isActive:
+					Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+					return
 			web_lock_wait = 1.0
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		else:
+			web_free_look = false
 			web_lock_wait = 0.0
 			_apply_mouse_capture(false)
 		return
@@ -77,12 +87,14 @@ func _on_focus_entered() -> void:
 
 func _on_focus_exited() -> void:
 	if locked:
+		web_free_look = false
+		web_lock_wait = 0.0
 		_apply_mouse_capture(false)
 
 func _input(event: InputEvent) -> void:
 	if options_open:
 		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not locked:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and (not locked or web_free_look):
 		set_locked(true)
 	elif event is InputEventMouseMotion and locked:
 		_look_with_mouse(event)
@@ -113,12 +125,18 @@ func _physics_process(delta: float) -> void:
 		if web_lock_wait > 0.0:
 			if captured:
 				web_lock_wait = 0.0
-				_set_locked_state(true)
+				var restore_hint := web_free_look
+				web_free_look = false
+				if restore_hint:
+					state_changed.emit(true)
+				else:
+					_set_locked_state(true)
 			else:
 				web_lock_wait = maxf(0.0, web_lock_wait - delta)
-		elif locked and not captured:
+		elif locked and not captured and not web_free_look:
 			# Escape may be consumed by the browser.
 			pause_requested.emit()
+			return
 	if not is_on_floor():
 		velocity.y -= 16.0 * delta
 	var axis := Vector2.ZERO

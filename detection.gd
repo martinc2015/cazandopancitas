@@ -8,9 +8,11 @@ const SAMPLE_SECONDS := 0.05
 const AIM_RADIUS_PX := 90.0
 const BASE_POINTS := 100
 const FLAT_BONUS := 50
-const ABS_BONUS := 100
-const PIERCING_BONUS := 75
+const ABS_BONUS := 150
+const PIERCING_BONUS := 150
 const TATTOO_BONUS := 75
+enum Cue { NORMAL, SPECIAL, DOUBLE }
+static var cues: Array[AudioStreamWAV] = []
 
 var max_distance := MAX_DISTANCE
 var hold_seconds := HOLD_SECONDS
@@ -33,6 +35,7 @@ var marker_ready := false
 var alert: Dictionary = {}
 var alert_time := 0.0
 var alert_points := 0
+var alert_cue := Cue.NORMAL
 var overlay: Control
 var sound: AudioStreamPlayer
 
@@ -47,9 +50,9 @@ func setup(the_player: CharacterBody3D, the_people: Node3D) -> void:
 
 func _control_changed(locked: bool) -> void:
 	visible = locked
-	if not locked:
+	if not locked and not get_tree().paused:
 		_reset()
-	elif hint_pending:
+	elif locked and hint_pending:
 		hint_pending = false
 		hint_time = 5.0
 		var file := FileAccess.open(HINT_PATH, FileAccess.WRITE)
@@ -62,8 +65,10 @@ func _ready() -> void:
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.draw.connect(_draw_overlay)
 	add_child(overlay)
+	if cues.is_empty():
+		cues.assign([_alert_sound(), _chime([659.25, 987.77]), _chime([659.25, 987.77, 1318.51])])
 	sound = AudioStreamPlayer.new()
-	sound.stream = _alert_sound()
+	sound.max_polyphony = 1
 	sound.volume_db = -14.0
 	add_child(sound)
 
@@ -71,7 +76,12 @@ static func eligible(npc: Dictionary) -> bool:
 	return npc.adult and npc.presentation == "mujer" and npc.abdomen_expuesto and npc.pancita_visible
 
 func value(npc: Dictionary) -> int:
-	return points.base + (points.flat if npc.abdomen_plano else 0) + (points.abs if npc.abdominales else 0) + (points.piercing if npc.piercing != "" else 0) + (points.tattoo if npc.tatuaje != "" else 0)
+	if not eligible(npc):
+		return 0
+	return (points.base + (points.flat if npc.abdomen_plano else 0)
+		+ (points.abs if npc.abdominales else 0)
+		+ (points.piercing if npc.piercing != "" else 0)
+		+ (points.tattoo if npc.tatuaje != "" else 0))
 
 func _project_visible(npc: Dictionary, camera: Camera3D) -> Vector2:
 	if not eligible(npc) or scored.has(npc.serial):
@@ -143,12 +153,12 @@ func _track(delta: float) -> void:
 		_confirm(target)
 
 func _process(delta: float) -> void:
-	if not is_instance_valid(player) or not is_instance_valid(people) or people.walkers.is_empty():
+	if not is_instance_valid(player) or not is_instance_valid(people) or people.walkers.is_empty() or player.options_open:
 		return
 	displayed = move_toward(displayed, float(total), maxf(150.0, absf(total-displayed)*7.0) * delta)
 	if alert_time > 0.0:
 		alert_time = maxf(0.0, alert_time-delta)
-	if not player.locked or player.options_open:
+	if not player.locked:
 		_reset()
 	else:
 		hint_time = maxf(0.0,hint_time-delta)
@@ -156,13 +166,15 @@ func _process(delta: float) -> void:
 	overlay.queue_redraw()
 
 func _confirm(npc: Dictionary) -> void:
-	if scored.has(npc.serial):
+	if player.options_open or scored.has(npc.serial) or not eligible(npc):
 		return
 	scored[npc.serial] = true
 	alert = npc
 	alert_points = value(npc)
 	alert_time = 1.0
 	total += alert_points
+	alert_cue = int(npc.abdominales) + int(npc.piercing != "")
+	sound.stream = cues[alert_cue]
 	sound.play()
 	hint_time = 0.0
 	_reset()
@@ -195,23 +207,74 @@ func _draw_overlay() -> void:
 				var bracket := PackedVector2Array([corner+Vector2(-x*9,0),corner,corner+Vector2(0,-y*9)])
 				overlay.draw_polyline(bracket,dark,5.0,true)
 				overlay.draw_polyline(bracket,green,2.5,true)
-	if alert_time > 0 and not alert.is_empty() and not Sight.faded(alert,player.camera.global_position):
+	if alert_time <= 0 or alert.is_empty():
+		return
+	var opacity := minf(1.0,alert_time*4.0)
+	dark.a = opacity
+	var at := Vector2(overlay.size.x - 95, 100)
+	if not Sight.faded(alert,player.camera.global_position):
 		var head := sight.head_position(alert)
 		if player.camera.is_position_in_frustum(head):
 			var screen: Vector2 = player.camera.unproject_position(head)
-			var opacity := minf(1.0,alert_time*4.0)
 			var red := Color(1,0.16,0.17,opacity)
-			dark.a = opacity
 			# Anchor the actual dot, independent of font baseline and display scale.
 			var dot := screen - Vector2(0,7)
 			overlay.draw_circle(dot,5,dark,true,-1,true)
 			overlay.draw_circle(dot,3,red,true,-1,true)
 			overlay.draw_line(dot-Vector2(0,9),dot-Vector2(0,29),dark,10,true)
 			overlay.draw_line(dot-Vector2(0,11),dot-Vector2(0,27),red,6,true)
-			var bonus := "+%d" % alert_points
-			var at := dot + Vector2(11,-4)
-			overlay.draw_string_outline(font,at,bonus,HORIZONTAL_ALIGNMENT_LEFT,-1,23,5,dark)
-			overlay.draw_string(font,at,bonus,HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color(0.33,1,0.53,opacity))
+			var offset := 84.0 if alert_cue != Cue.NORMAL else 55.0
+			if dot.x + offset * 2 > overlay.size.x:
+				offset = -offset
+			at = (dot + Vector2(offset,-12)).clamp(Vector2(65,100),overlay.size - Vector2(65,24))
+	_draw_points(font, at, dark, opacity)
+
+func _draw_points(font: Font, at: Vector2, dark: Color, opacity: float) -> void:
+	var bonus := "+%d" % alert_points
+	var color := Color(0.33,1,0.53,opacity)
+	var size := 23
+	var scale := 1.0
+	if alert_cue != Cue.NORMAL:
+		var age := 1.0 - alert_time
+		var pulse := sin(PI * minf(age / 0.28, 1.0))
+		at.y -= 26.0 * (1.0 - pow(1.0 - age, 3))
+		scale += 0.22 * pulse
+		size = 34 if alert_cue == Cue.DOUBLE else 30
+		color = Color(1.0,0.84,0.32,opacity)
+		# Short rays around the award leave the reticle clear.
+		if age < 0.28:
+			var glow := Color(1.0,0.83,0.28,0.9 * pulse)
+			for i in 10:
+				var dir := Vector2.from_angle(TAU * i / 10.0)
+				var start := at + dir * Vector2(55,25) * (1.0 + age)
+				overlay.draw_line(start, start + dir * 12.0 * pulse, glow, 3.0, true)
+	overlay.draw_set_transform(at, 0.0, Vector2.ONE * scale)
+	var baseline := Vector2(-55, size * 0.34)
+	overlay.draw_string_outline(font,baseline,bonus,HORIZONTAL_ALIGNMENT_CENTER,110,size,5,dark)
+	overlay.draw_string(font,baseline,bonus,HORIZONTAL_ALIGNMENT_CENTER,110,size,color)
+	overlay.draw_set_transform(Vector2.ZERO)
+
+# Render the rising notes into a single mono clip, once per application.
+static func _chime(notes: Array) -> AudioStreamWAV:
+	var stream := AudioStreamWAV.new()
+	stream.mix_rate = 22050
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	var frames := int((0.23 + 0.065 * (notes.size() - 1)) * stream.mix_rate)
+	var bytes := PackedByteArray()
+	bytes.resize(frames * 2)
+	for i in frames:
+		var t := float(i) / stream.mix_rate
+		var sample := 0.0
+		for j in notes.size():
+			var age := t - 0.065 * j
+			if age < 0 or age >= 0.23:
+				continue
+			var phase := TAU * float(notes[j]) * age
+			var envelope := smoothstep(0.0, 0.008, age) * pow(1.0 - age / 0.23, 2)
+			sample += envelope * (sin(phase) + 0.22 * sin(phase * 2.0))
+		bytes.encode_s16(i * 2, roundi(13500 * sample))
+	stream.data = bytes
+	return stream
 
 static func _alert_sound() -> AudioStreamWAV:
 	var stream := AudioStreamWAV.new()

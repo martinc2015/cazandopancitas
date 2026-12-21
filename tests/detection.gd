@@ -47,10 +47,10 @@ func run() -> void:
 	sample.abdominales = false
 	sample.piercing = "aro_plata"
 	sample.tatuaje = "luna"
-	check(detector.value(sample) == 300, "Puntos acumulables")
+	check(detector.value(sample) == 375, "Puntos acumulables")
 	sample.abdominales = true
 	sample.abdomen_plano = false
-	check(detector.value(sample) == 350, "Abdominales")
+	check(detector.value(sample) == 475, "Abdominales")
 	sample.presentation = "hombre"
 	check(not detector.eligible(sample), "Hombre excluido")
 	sample.presentation = "mujer"
@@ -58,19 +58,11 @@ func run() -> void:
 	check(not detector.eligible(sample), "Menor excluido")
 	sample.adult = true
 	sample.abdomen_expuesto = false
-	check(not detector.eligible(sample), "Abdomen cubierto excluido")
+	check(not detector.eligible(sample) and detector.value(sample) == 0, "Abdomen cubierto excluido")
 	sample.abdomen_expuesto = true
 	sample.pancita_visible = false
 	check(not detector.eligible(sample), "Visibilidad independiente")
 	sample.pancita_visible = true
-	for mask in 16:
-		var combo := sample.duplicate()
-		combo.abdomen_plano = bool(mask & 1)
-		combo.abdominales = bool(mask & 2)
-		combo.piercing = "aro_plata" if mask & 4 else ""
-		combo.tatuaje = "luna" if mask & 8 else ""
-		var expected := 100+50*(mask&1)+100*((mask>>1)&1)+75*((mask>>2)&1)+75*((mask>>3)&1)
-		check(detector.value(combo) == expected, "Combinación %d" % mask)
 	# Isolated target and camera positions avoid assumptions about street layout.
 	sample.render_pos = Vector2(0,0)
 	sample.floor_y = 0.0
@@ -152,16 +144,20 @@ func run() -> void:
 	detector._process(0.06)
 	detector._process(0.5)
 	check(detector.held == 0.5,"El peatón detrás no bloquea")
-	player.options_open = true
+	var hud = city.get_node("Pausa")
+	hud._pause()
 	detector._process(0.01)
-	check(detector.held == 0,"Pausa interrumpe")
-	player.options_open = false
+	detector._confirm(sample)
+	check(detector.held == 0.5 and detector.total == 0,"Pausa conserva la mirada y bloquea puntos")
+	hud._resume()
+	detector._process(0.1)
+	check(is_equal_approx(detector.held,0.6),"Se reanuda la misma detección")
 	var twin := sample.duplicate()
 	twin.serial = 10000
 	twin.render_pos.x = 0.4
 	crowd.nearby.append(twin)
 	detector._process(0.06)
-	detector._process(0.65)
+	detector._process(0.20)
 	check(detector.target.serial == sample.serial,"Primer objetivo centrado")
 	sample.render_pos.x = -0.4
 	twin.render_pos.x = 0
@@ -173,11 +169,11 @@ func run() -> void:
 	detector.sound.finished.connect(func(): finished[0] += 1)
 	AudioServer.set_bus_volume_db(0,-6.0)
 	detector._process(0.01)
-	check(detector.total == 350 and detector.alert_time == 1.0 and detector.sound.playing,"Puntos y alerta simultáneos")
+	check(detector.total == 475 and detector.alert_time == 1.0 and detector.sound.playing,"Puntos y alerta simultáneos")
 	check(is_equal_approx(AudioServer.get_bus_volume_db(0),-6.0),"Respeta el volumen")
-	await create_timer(0.35).timeout
+	await create_timer(0.55).timeout
 	detector._confirm(twin.duplicate())
-	check(detector.total == 350 and not detector.sound.playing and finished[0] == 1,"Un premio y un sonido por ID")
+	check(detector.total == 475 and not detector.sound.playing and finished[0] == 1,"Un premio y un sonido por ID")
 	sample.render_pos.x = 0
 	twin.render_pos = Vector2(0,-2)
 	detector._process(0.1)
@@ -185,9 +181,45 @@ func run() -> void:
 	twin.render_pos.x = 1
 	detector._process(0.1)
 	detector._process(1.0)
-	await create_timer(0.35).timeout
-	check(detector.total == 700 and detector.scored.size() == 2 and finished[0] == 2,"Dos idénticos puntúan una vez cada uno")
+	await create_timer(0.55).timeout
+	check(detector.total == 950 and detector.scored.size() == 2 and finished[0] == 2,"Dos idénticos puntúan una vez cada uno")
 	detector._process(1.1)
-	check(detector.total == 700 and not detector.sound.playing,"No repite al mantener la mirada")
+	check(detector.total == 950 and not detector.sound.playing,"No repite al mantener la mirada")
+	check_combinations(detector, sample)
+	await create_timer(0.55).timeout
 	print("Detección: ", "OK" if failures == 0 else "%d fallos" % failures)
 	quit(0 if failures == 0 else 1)
+
+func check_combinations(detector, sample: Dictionary) -> void:
+	var sums := [100,150,250,300,250,300,400,450,175,225,325,375,325,375,475,525]
+	var sounds := [0,0,1,1,1,1,2,2,0,0,1,1,1,1,2,2]
+	var accumulated: int = detector.total
+	check(detector.sound.max_polyphony == 1, "Alerta monofónica")
+	for cue in detector.cues:
+		var data: PackedByteArray = cue.data
+		var peak := 0
+		var energy := 0.0
+		for i in range(0,data.size(),2):
+			var amplitude := absi(data.decode_s16(i))
+			peak = maxi(peak, amplitude)
+			energy += amplitude * amplitude
+		var rms := sqrt(energy * 2.0 / data.size())
+		check(peak < 31000 and rms > 4000 and rms < 7000, "Nivel de audio")
+		print("Audio %.3f s, pico %d, RMS %.0f" % [cue.get_length(),peak,rms])
+	check(detector.cues[0].data == detector._alert_sound().data, "Sonido habitual")
+	check(detector.cues[0].data != detector.cues[1].data and detector.cues[1].data != detector.cues[2].data
+		and detector.cues[0].data != detector.cues[2].data, "Tres sonidos distintos")
+	for mask in 16:
+		var combo := sample.duplicate()
+		combo.serial = 20000 + mask
+		combo.abdomen_plano = bool(mask & 1)
+		combo.abdominales = bool(mask & 2)
+		combo.piercing = "aro_plata" if mask & 4 else ""
+		combo.tatuaje = "luna" if mask & 8 else ""
+		accumulated += sums[mask]
+		detector._confirm(combo)
+		detector._confirm(combo.duplicate())
+		check(detector.total == accumulated and detector.alert_points == sums[mask], "Combinación %d" % mask)
+		check(detector.alert_cue == sounds[mask] and detector.sound.stream == detector.cues[sounds[mask]]
+			and detector.sound.playing, "Alerta %d" % mask)
+	print("16 combinaciones de puntos y sonidos comprobadas")

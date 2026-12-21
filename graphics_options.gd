@@ -75,7 +75,7 @@ func close() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.keycode in [KEY_F2, KEY_ESCAPE]:
+	if event.keycode == KEY_F2:
 		close()
 	elif event.keycode in [KEY_1, KEY_2, KEY_3]:
 		select_level(event.keycode - KEY_1)

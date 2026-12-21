@@ -42,17 +42,18 @@ void vertex(){
 		// Keep the hip inside the waistband as the pelvis turns.
 		VERTEX.x*=1.-.024*smoothstep(.91,.946,y)*(1.-smoothstep(.964,1.015,y))*torso;
 	}
+	float animation_time=walk_time<0.?TIME:walk_time;
 	if(VERTEX.y>1.5 && (fabric<.5 || fabric>5.5)){
 		float period=3.1+2.2*INSTANCE_CUSTOM.b;
-		float elapsed=mod(TIME+INSTANCE_CUSTOM.r*period+style*.47,period);
+		float elapsed=mod(animation_time+INSTANCE_CUSTOM.r*period+style*.47,period);
 		float close=smoothstep(.0,.065,elapsed)*(1.-smoothstep(.083,.207,elapsed));
 		VERTEX+=CUSTOM0.xyz*close;
 	}
 	// Distance travelled per stride already includes the instance scale.
-	float phase=fract((walk_time<0.?TIME:walk_time)*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r)*32.;
+	float phase=fract(animation_time*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r)*32.;
 	float posture=INSTANCE_CUSTOM.b-.5;
 	if(VERTEX.y>1.52){
-		float glance=.085*sin(TIME*.76+INSTANCE_CUSTOM.r*29.)*smoothstep(1.52,1.60,VERTEX.y);
+		float glance=.085*sin(animation_time*.76+INSTANCE_CUSTOM.r*29.)*smoothstep(1.52,1.60,VERTEX.y);
 		mat2 yaw=mat2(vec2(cos(glance),sin(glance)),vec2(-sin(glance),cos(glance)));
 		VERTEX.xz=yaw*(VERTEX.xz-vec2(0,.04))+vec2(0,.04);
 		NORMAL.xz=yaw*NORMAL.xz;

@@ -88,8 +88,6 @@ func _input(event: InputEvent) -> void:
 		return
 	if event.keycode == KEY_F2:
 		options.open()
-	elif event.keycode == KEY_ESCAPE and not OS.has_feature("web"):
-		get_tree().quit()
 	else:
 		return
 	get_viewport().set_input_as_handled()

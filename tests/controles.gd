@@ -34,6 +34,14 @@ func run() -> void:
 	await scene_changed
 	await frames(3)
 	check(current_scene.scene_file_path == "res://main_menu.tscn", "Falta la portada de inicio")
+	var menu := current_scene
+	send_key(KEY_ESCAPE,true)
+	await frames(2)
+	check(current_scene == menu and not paused and menu.get_node("Jugar").has_focus(), "Esc modificó la portada")
+	send_key(KEY_F2,true)
+	send_key(KEY_ESCAPE,true)
+	check(menu.options.visible and not paused, "Esc modificó las opciones de portada")
+	send_key(KEY_F2,true)
 	if gameplay:
 		current_scene.get_node("Jugar").pressed.emit()
 		await scene_changed
@@ -65,18 +73,34 @@ func run() -> void:
 		print("MOUSE LOOK Y RECAPTURA: OK")
 		var hud = current_scene.get_node("Distrito/Pausa")
 		var crowd = current_scene.get_node("Distrito/Peatones")
+		var detector = current_scene.get_node("Distrito/Deteccion")
+		detector.target = crowd.walkers[0]
+		detector.held = 0.64
+		detector.alert_time = 0.7
+		player.velocity.x = 2.0
+		var before: Transform3D = player.transform
+		var at: float = crowd.walkers[0].at
 		send_key(KEY_ESCAPE,true)
 		send_key(KEY_ESCAPE,false)
+		send_key(KEY_ESCAPE,true,true)
+		send_mouse(Vector2(100,200))
 		var clock: float = crowd.walk_time
 		await frames(4)
 		check(paused and hud.pause_panel.visible and not player.locked, "Esc debe pausar")
-		check(crowd.walk_time == clock, "La multitud sigue avanzando en pausa")
+		check(crowd.walk_time == clock and crowd.walkers[0].at == at, "La multitud sigue avanzando en pausa")
+		check(player.transform == before and player.velocity.x == 2.0, "Movimiento en pausa")
+		check(detector.held == 0.64 and detector.alert_time == 0.7 and detector.total == 0, "Cambió la detección en pausa")
 		send_key(KEY_F2,true)
 		check(hud.options.visible, "Falta configuración en pausa")
 		send_key(KEY_ESCAPE,true)
+		check(hud.options.visible and paused, "Esc modificó las opciones de pausa")
+		send_key(KEY_F2,true)
 		check(paused and hud.pause_panel.visible and not hud.options.visible, "Cerrar configuración perdió la pausa")
 		send_key(KEY_ESCAPE,true)
 		check(not paused and player.locked, "No reanuda con Esc")
+		check(detector.held == 0.64 and detector.target.serial == crowd.walkers[0].serial, "Se perdió el progreso")
+		await frames(3)
+		check(crowd.walk_time > clock and detector.alert_time < 0.7, "Los relojes no se reanudaron")
 		send_key(KEY_ESCAPE,true)
 		hud.pause_panel.find_child("Menú principal",true,false).pressed.emit()
 		await scene_changed
@@ -86,11 +110,8 @@ func run() -> void:
 	send_key(KEY_ESCAPE,false)
 	send_key(KEY_ESCAPE,true,true)
 	await frames(3)
-	if failures > 0:
-		quit(1)
-		return
-	print("ESC ENVIADO DESDE ", "PARTIDA" if gameplay else "PORTADA")
 	send_key(KEY_ESCAPE,true)
-	await frames(8)
-	push_error("Escape no cerró el juego")
-	quit(1)
+	await frames(3)
+	check(not paused and current_scene.has_node("Jugar"), "Esc debe ignorarse en portada")
+	print("ESC EN PORTADA: ", "OK" if failures == 0 else "ERROR")
+	quit(0 if failures == 0 else 1)

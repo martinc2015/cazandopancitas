@@ -17,7 +17,13 @@ func run() -> void:
 	var graphics = city.graphics
 	graphics.config_path = "user://profile-test-%s.cfg" % OS.get_process_id()
 	var crowd = city.get_node("Peatones")
-	var ok := true
+	var ok: bool = graphics.read_level() == 2
+	graphics.section = "web"
+	ok = ok and graphics.read_level() == 2
+	graphics.level = 0
+	ok = ok and graphics.save_level() == OK
+	graphics.section = "windows"
+	ok = ok and graphics.read_level() == 2
 	for level in 3:
 		press(KEY_F2)
 		press(KEY_1 + level)
@@ -31,8 +37,12 @@ func run() -> void:
 		ok = ok and crowd.shared_material.get_shader_parameter("mip_bias") == graphics.WINDOWS[level][6]
 		ok = ok and city.lamps[0].visible == (level > 0)
 		press(KEY_ESCAPE)
+		ok = ok and paused and city.player.options_open and city.get_node("Pausa").options.visible
+		press(KEY_F2)
 		await process_frame
 		ok = ok and not city.player.options_open
 		print("quality ", level, " saved ", graphics.read_level(), " checks ",ok)
+	graphics.section = "web"
+	ok = ok and graphics.read_level() == 0
 	DirAccess.remove_absolute(graphics.config_path)
 	quit(0 if ok else 1)

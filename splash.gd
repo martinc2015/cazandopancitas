@@ -1,5 +1,6 @@
 extends CanvasLayer
 const Options := preload("res://graphics_options.gd")
+const CONTROLS := "DISTRITO 01    /    F2  Opciones gráficas    /    Esc para pausar"
 var options: Options
 var from_pause := false
 var pause_panel: CenterContainer
@@ -43,7 +44,7 @@ func _ready() -> void:
 	add_child(cross)
 	bottom = Label.new()
 	bottom.position = Vector2(24.0, 21.0)
-	bottom.text = "DISTRITO 01    /    F2  Opciones gráficas    /    Esc para pausar"
+	bottom.text = CONTROLS
 	bottom.add_theme_color_override("font_color", Color("#d3e5e9"))
 	bottom.add_theme_constant_override("outline_size", 6)
 	bottom.add_theme_color_override("font_outline_color", Color("#172330"))
@@ -67,7 +68,7 @@ func _ready() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 32)
 	buttons.add_child(title)
-	resume = _button(buttons, "Continuar", _resume)
+	resume = _button(buttons, "Continuar   ·   Esc", _resume)
 	_button(buttons, "Configuración", _configure)
 	_button(buttons, "Menú principal", _return_to_menu)
 	pause_panel.hide()
@@ -91,6 +92,7 @@ func update_state(locked: bool) -> void:
 	shade.visible = not locked and not get_tree().paused
 	cross.visible = locked
 	bottom.visible = locked
+	bottom.text = CONTROLS + ("    /    Clic para capturar el ratón" if locked and get_parent().player.web_free_look else "")
 
 func _pause() -> void:
 	var player = get_parent().player
@@ -106,7 +108,7 @@ func _resume() -> void:
 	pause_panel.hide()
 	get_tree().paused = false
 	player.options_open = false
-	player.set_locked(true)
+	player.set_locked(true, true)
 	update_state(player.locked)
 
 func _configure() -> void:
@@ -135,7 +137,7 @@ func _input(event: InputEvent) -> void:
 	elif event.keycode == KEY_ESCAPE:
 		if pause_panel.visible:
 			_resume()
-		else:
+		elif get_parent().player.locked:
 			_pause()
 	else:
 		return

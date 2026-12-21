@@ -10,11 +10,18 @@ Ejecutá `JugarCazando.cmd` en Windows o importá `project.godot` en Godot 4.4 o
 - W, A, S, D o flechas: caminar.
 - Ratón: mirar libremente. En Windows se reactiva al volver a la ventana. Si el navegador pide autorización, hacé clic en el juego.
 - Shift: correr.
-- Esc abre la pausa. Podés continuar, cambiar la configuración o volver al menú principal. Volver al menú termina la partida y reinicia los puntos al jugar de nuevo. En la portada de Windows, Esc cierra el juego.
+- Esc pausa y reanuda la partida. Conserva el avance de la mirada y los puntos. En la portada y en Configuración, Esc no hace nada. Si el navegador libera el ratón, un clic vuelve a capturarlo.
+- Desde la pausa podés continuar, cambiar la configuración o volver al menú principal. Volver al menú termina la partida y reinicia los puntos al jugar de nuevo.
+
+## Puntuación
+
+Cada detección válida suma 100 puntos por el abdomen descubierto. Se acumulan 50 por abdomen plano, 150 por abdominales marcados, 150 por piercing en el ombligo y 75 por tatuaje. La cifra junto al personaje muestra cuánto ganaste y el contador de arriba a la derecha muestra el total de la partida.
+
+Los abdominales marcados y el piercing activan un destello dorado y un sonido especial. Si el personaje tiene ambos, se escucha una sola melodía de tres notas.
 
 ## Opciones gráficas
 
-F2 abre las opciones y libera el ratón. Elegí Bajo, Medio o Alto con un clic o con las teclas 1, 2 y 3. F2, Esc o el botón para volver cierran las opciones. Los cambios se aplican al instante y cada plataforma guarda su preferencia. El valor inicial es Medio. En el navegador la persistencia requiere almacenamiento local.
+F2 abre las opciones y libera el ratón. Elegí Bajo, Medio o Alto con un clic o con las teclas 1, 2 y 3. Para cerrar las opciones, usá F2 o Volver. El perfil inicial es Alto. Los cambios se aplican al instante y cada plataforma guarda su preferencia. En el navegador la persistencia requiere almacenamiento local.
 
 Windows usa Forward+ con respaldo de compatibilidad. Alto habilita oclusión ambiental en Forward+. El navegador usa WebGL 2.0 y límites propios de iluminación, sombras, antialiasing, filtrado de texturas y distancias de detalle. El objetivo es 120 FPS a 1080p en equipos compatibles. La sincronización de pantalla y el navegador pueden limitar la frecuencia.
 

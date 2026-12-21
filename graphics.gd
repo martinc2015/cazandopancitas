@@ -16,9 +16,10 @@ const WEB := [
 ]
 
 const DEFAULT_PATH := "user://graphics.cfg"
+const DEFAULT_LEVEL := 2
 static var session_level := -1
 var config_path := DEFAULT_PATH
-var level := 1
+var level := DEFAULT_LEVEL
 var web := OS.has_feature("web")
 var section := "web" if web else "windows"
 
@@ -27,10 +28,10 @@ func read_level() -> int:
 		return session_level
 	var config := ConfigFile.new()
 	if config.load(config_path) == OK:
-		var value = config.get_value(section, "quality", 1)
+		var value = config.get_value(section, "quality", DEFAULT_LEVEL)
 		if typeof(value) == TYPE_INT and value >= 0 and value < LABELS.size():
 			return value
-	return 1
+	return DEFAULT_LEVEL
 
 func save_level() -> Error:
 	var config := ConfigFile.new()
