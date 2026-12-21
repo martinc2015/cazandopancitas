@@ -5,7 +5,16 @@ const BODY_BOUNDS := AABB(Vector3(-1.1, -0.25, -1.1), Vector3(2.2, 2.65, 2.2))
 const WALK_OFFSET := 7.70
 const DISTANT_DRAW_M := 56.0
 const PEDESTRIAN_COUNT := 528
-const GROUND := 0.16
+# City geometry: road top 0, sidewalk top .1455, market podium top .29.
+const PAVEMENT := 0.1455
+const MARKET_TOP := 0.29
+const GRID_STEP := 48.0
+const SPACE_CELL := 1.125
+const SPACE_TARGET := 0.64
+const SPACE_RANGE := 1.12
+const SPACE_TIME := 0.30
+const SPACE_NEIGHBORS := [Vector2i(-1,-1),Vector2i(-1,0),Vector2i(-1,1),
+	Vector2i(0,-1),Vector2i(0,0),Vector2i(0,1),Vector2i(1,-1),Vector2i(1,0),Vector2i(1,1)]
 const VARIANTS := 20
 const NEAR_LOD_M := 7.5
 const LOD_HYSTERESIS_M := 1.0
@@ -32,6 +41,10 @@ var visible_slots := PackedInt32Array()
 var batch_bounds: Array[AABB] = []
 var in_range: Array[Dictionary] = []
 var dirty := false
+var space_grid := {}
+var space_bins: Array[Array] = []
+var space_tick := 0
+var empty_space_bin: Array = []
 var previous_view := Transform3D()
 var previous_projection := Projection()
 
@@ -71,7 +84,7 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 		var marks := abdomen_details(i,appearance.abdomen_expuesto)
 		var sign_move: float = route.sign
 		var yaw := (PI if sign_move > 0 else 0.0) if route.along_z else (-PI/2 if sign_move > 0 else PI/2)
-		route.merge({"type":type,"yaw":yaw,"lane_shift":false,"lod":2,"age":appearance.age,
+		route.merge({"type":type,"yaw":yaw,"lane_shift":false,"lod":2,"age":appearance.age,"serial":i,"space_offset":Vector2.ZERO,"space_bend":Vector2.ZERO,"space_ready":false,
 			"adult":appearance.adult,"presentation":appearance.presentation,"abdomen_expuesto":appearance.abdomen_expuesto,
 			"tall":rng.randf_range(0.92,1.07) * (0.98 if appearance.presentation == "mujer" else 1.03),
 			"wide":rng.randf_range(0.94,1.09)},true)
@@ -165,8 +178,14 @@ func _physics_process(delta: float) -> void:
 	if walkers.is_empty() or not is_instance_valid(player):
 		return
 	in_range.clear()
+	space_grid.clear()
+	space_tick = 1-space_tick
+	var space_bin_count := 0
 	dirty = true
 	var target := Vector2(player.global_position.x, player.global_position.z)
+	var working_range := lod_distances.z+SPACE_RANGE
+	var working_range_squared := working_range*working_range
+	var draw_range_squared := lod_distances.z*lod_distances.z
 	for npc in walkers:
 		var next_at: float = npc.at + delta * npc.speed * npc.sign
 		if next_at > npc.hi or next_at < npc.lo:
@@ -186,12 +205,92 @@ func _physics_process(delta: float) -> void:
 		var yaw: float = (PI if npc.sign > 0 else 0.0) if npc.along_z else (-PI/2 if npc.sign > 0 else PI/2)
 		npc.yaw = lerp_angle(npc.yaw,yaw,minf(1.0,delta*5.0))
 		var distance_squared := here.distance_squared_to(target)
-		if distance_squared <= lod_distances.z*lod_distances.z:
+		if distance_squared <= working_range_squared:
+			npc.route_pos = here
+			npc.route_velocity = (Vector2.DOWN if npc.along_z else Vector2.RIGHT)*float(npc.speed*npc.sign)
+			var bucket := _spatial_cell(here)
+			npc.space_cell = bucket
+			if not space_grid.has(bucket):
+				if space_bin_count == space_bins.size():
+					space_bins.append([])
+				var bin := space_bins[space_bin_count]
+				bin.clear()
+				space_grid[bucket] = bin
+				space_bin_count += 1
+			space_grid[bucket].append(npc)
+		if distance_squared <= draw_range_squared:
 			var near_limit := lod_distances.x + (LOD_HYSTERESIS_M if npc.lod==0 else -LOD_HYSTERESIS_M)
 			var mid_limit := lod_distances.y + (LOD_HYSTERESIS_M if npc.lod<2 else -LOD_HYSTERESIS_M)
 			npc.lod = 0 if distance_squared<near_limit*near_limit else (1 if distance_squared<mid_limit*mid_limit else 2)
-			npc.render_pos = here
 			in_range.append(npc)
+		else:
+			npc.space_offset = Vector2.ZERO
+			npc.space_ready = false
+	for npc in in_range:
+		var route_pos: Vector2 = npc.route_pos
+		# Alternate adjacent walkers to spread neighbor-query cost; movement stays per tick.
+		if not npc.space_ready or (int(npc.serial) & 1) == space_tick:
+			npc.space_bend = _separation(npc)
+			npc.space_ready = true
+		var bend: Vector2 = npc.space_bend
+		npc.space_offset = npc.space_offset.move_toward(bend,delta*1.34)
+		npc.render_pos = route_pos + npc.space_offset
+		npc.floor_y = surface_height(npc.render_pos)
+
+static func _spatial_cell(pos: Vector2) -> Vector2i:
+	return Vector2i(floori(pos.x/SPACE_CELL),floori(pos.y/SPACE_CELL))
+
+# Visual-only anticipatory sidestep; the population paths and player physics
+# do not interact. Work is bounded to nearby grid buckets.
+func _separation(npc: Dictionary) -> Vector2:
+	var here: Vector2 = npc.route_pos
+	var own_v: Vector2 = npc.route_velocity
+	var cell: Vector2i = npc.space_cell
+	var serial: int = npc.serial
+	var push := Vector2.ZERO
+	for offset in SPACE_NEIGHBORS:
+		var neighbors: Array = space_grid.get(cell+offset,empty_space_bin)
+		for other in neighbors:
+			var other_serial: int = other.serial
+			if serial == other_serial:
+				continue
+			var away: Vector2 = here - other.route_pos
+			var distance_squared := away.length_squared()
+			if distance_squared > SPACE_RANGE * SPACE_RANGE:
+				continue
+			var dv: Vector2 = own_v - other.route_velocity
+			var speed_squared := dv.length_squared()
+			var projection := away.dot(dv)
+			var closest := away
+			if speed_squared > 0.09:
+				closest = away+dv*clampf(-projection/speed_squared,0.0,SPACE_TIME)
+			var gap_squared := closest.length_squared()
+			if gap_squared >= SPACE_TARGET * SPACE_TARGET:
+				continue
+			# Rejection before sqrt/normalization: nearby does not imply a sidestep.
+			var axis := away.normalized()
+			if speed_squared > 0.09 and (projection < 0.03 or distance_squared < 0.15):
+				var lateral := dv.normalized().orthogonal()
+				var side := away.dot(lateral)
+				if absf(side) < 0.012:
+					side = 1.0 if (serial+other_serial)%2==0 else -1.0
+				axis = lateral*signf(side)
+			if axis.is_zero_approx():
+				axis = Vector2.RIGHT if serial<other_serial else Vector2.LEFT
+			push += axis*(SPACE_TARGET-sqrt(gap_squared))*0.60
+	if npc.along_z:
+		push.x = clampf(push.x,-0.29,0.29)
+	else:
+		push.y = clampf(push.y,-0.29,0.29)
+	return push.limit_length(0.43)
+
+static func surface_height(pos: Vector2) -> float:
+	var across := absf(fposmod(pos.x+GRID_STEP*0.5,GRID_STEP)-GRID_STEP*0.5)
+	var along := absf(fposmod(pos.y+GRID_STEP*0.5,GRID_STEP)-GRID_STEP*0.5)
+	var sidewalk := smoothstep(6.32,6.89,minf(across,along))
+	var edge := maxf(absf(pos.x-16.0)-6.5,absf(pos.y+16.0)-6.45)
+	var market := 1.0-smoothstep(-0.16,0.19,edge)
+	return lerpf(PAVEMENT*sidewalk,MARKET_TOP,market)
 
 # Update once per rendered frame even when several physics steps are needed.
 # Recheck after a mouse turn between ticks, so newly exposed people never pop in.
@@ -214,7 +313,7 @@ func _process(_delta: float) -> void:
 		var here: Vector2 = npc.render_pos
 		# Near meshes can cast visible shadows even outside the view.
 		if npc.lod != 0 and not planes.is_empty():
-			var center := Vector3(here.x, GROUND+1.05, here.y)
+			var center := Vector3(here.x, float(npc.floor_y)+1.05, here.y)
 			if _outside_view(center, planes):
 				continue
 		_push_visible(npc, here, npc.lod)
@@ -238,11 +337,11 @@ func _push_visible(npc: Dictionary, here: Vector2, level: int) -> void:
 	var slot := visible_slots[style]
 	visible_slots[style] += 1
 	var bounds := BODY_BOUNDS
-	bounds.position += Vector3(here.x,GROUND,here.y)
+	bounds.position += Vector3(here.x,npc.floor_y,here.y)
 	batch_bounds[style] = bounds if slot == 0 else batch_bounds[style].merge(bounds)
 	var rot := Basis(Vector3.UP,npc.yaw).scaled_local(Vector3(npc.wide,npc.tall,npc.wide))
 	batches[style].set_instance_custom_data(slot,npc.gait)
-	batches[style].set_instance_transform(slot,Transform3D(rot,Vector3(here.x,GROUND,here.y)))
+	batches[style].set_instance_transform(slot,Transform3D(rot,Vector3(here.x,npc.floor_y,here.y)))
 
 static func mesh_asset(style: int, level: int) -> String:
 	return "res://assets/peatones/humano_%02d_%s.res" % [style,["cerca","medio","lejos"][level]]

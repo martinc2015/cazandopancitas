@@ -8,6 +8,7 @@ var lamps: Array[OmniLight3D] = []
 const Player := preload("res://player.gd")
 const Splash := preload("res://splash.gd")
 const Surface := preload("res://surface.gdshader")
+const HORIZON := preload("res://horizon_building.gdshader")
 const GRID := 48.0
 const SIDE := 6.6
 const LIMIT := 104.0
@@ -38,6 +39,7 @@ func _ready() -> void:
 		await get_tree().process_frame
 	build_blocks()
 	build_transit()
+	build_visual_horizon()
 	submit_batches()
 	player = Player.new()
 	player.name = "Explorador"
@@ -180,6 +182,84 @@ func build_atmosphere() -> void:
 	sun.directional_shadow_max_distance = 81.0
 	add_child(sun)
 
+# Scenery only: cadence is separate from the district RNG and no collision is added.
+func build_visual_horizon() -> void:
+	var backdrop := Node3D.new()
+	backdrop.name = "PerimetroVisual"
+	add_child(backdrop)
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(840.0, 840.0)
+	var apron := MeshInstance3D.new()
+	apron.name = "SueloLejano"
+	apron.mesh = plane
+	apron.position.y = -0.12
+	apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var apron_mat := StandardMaterial3D.new()
+	apron_mat.albedo_color = Color("#495767")
+	apron_mat.roughness = 1.0
+	apron.material_override = apron_mat
+	backdrop.add_child(apron)
+
+	var distant := ShaderMaterial.new()
+	distant.shader = HORIZON
+	var palette := [Color("#5c6c7f"), Color("#647b8b"), Color("#54657b"),
+		Color("#768087"), Color("#6e737c"), Color("#626477")]
+	var sides := [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT]
+	var far_rng := RandomNumberGenerator.new()
+	far_rng.seed = 162701
+	var street_transforms: Array[Transform3D] = []
+	for side in 4:
+		var outward: Vector3 = sides[side]
+		var lateral := Vector3(-outward.z, 0, outward.x)
+		var tfs: Array[Transform3D] = []
+		var colors: Array[Color] = []
+		for row in 2:
+			for column in range(-9,10):
+				# The first rows continue the three avenues and obscure the far end with staggered blocks.
+				if row == 0 and column % 3 == 0:
+					continue
+				var along := float(column)*16.0 + (7.5 if row == 1 else 0.0)
+				var depth := LIMIT + (25.0 if row == 0 else 72.0)
+				var position_2d := outward*(depth + far_rng.randf_range(-3,3)) + lateral*along
+				var height := far_rng.randf_range(13.0,36.0) + row*5.0
+				var width := far_rng.randf_range(10.5,14.8)
+				var size := Vector3(width,height,far_rng.randf_range(13.0,21.0))
+				if absf(outward.x) > 0.5:
+					size = Vector3(size.z,size.y,size.x)
+				var tint: Color = palette[far_rng.randi_range(0,palette.size()-1)]
+				tfs.append(Transform3D(Basis.from_scale(size),position_2d+Vector3.UP*(height*0.5-0.09)))
+				colors.append(tint)
+				if column % 2 != 0:
+					var top := Vector3(size.x*0.67,3.3,size.z*0.67)
+					tfs.append(Transform3D(Basis.from_scale(top),position_2d+Vector3.UP*(height+1.56)))
+					colors.append(tint.darkened(0.12))
+		_add_backdrop_batch(backdrop,"PerfilUrbano%d"%side,tfs,distant,colors)
+		for avenue in [-48.0,0.0,48.0]:
+			var size := Vector3(12.5,0.06,114.0)
+			if absf(outward.x) > 0.5:
+				size = Vector3(size.z,size.y,size.x)
+			street_transforms.append(Transform3D(Basis.from_scale(size),
+				outward*(LIMIT+56.8)+lateral*avenue+Vector3.DOWN*0.067))
+	_add_backdrop_batch(backdrop,"CalzadasLejanas",street_transforms,mats["road"],[])
+
+func _add_backdrop_batch(parent: Node3D, label: String, transforms: Array[Transform3D],
+		material: Material, colors: Array[Color]) -> void:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = not colors.is_empty()
+	batch.mesh = meshes["box"]
+	batch.instance_count = transforms.size()
+	for i in transforms.size():
+		batch.set_instance_transform(i,transforms[i])
+		if batch.use_colors:
+			batch.set_instance_color(i,colors[i])
+	var visual := MultiMeshInstance3D.new()
+	visual.name = label
+	visual.multimesh = batch
+	visual.material_override = material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(visual)
+
 func build_road_grid() -> void:
 	cell = Vector2i(50, 50)
 	shape(Vector3(0,-0.24,0), Vector3(LIMIT*2.0,0.48,LIMIT*2.0),"road")
@@ -321,10 +401,10 @@ func building(p: Vector3, w: float, d: float, h: float, sx: float, sz: float, ty
 	shape(p+Vector3(0,3.16,facing_z*(d*0.5+1.34)),Vector3(w*0.87,0.09,0.05),neon)
 	shape(p+Vector3(facing_x*(w*0.5+0.29),3.26,0),Vector3(0.72,0.18,d*0.78),"trim")
 	shape(p+Vector3(facing_x*(w*0.5+0.65),3.18,0),Vector3(0.06,0.10,d*0.77),neon)
-	shape(p+Vector3(0,3.68,facing_z*(d*0.5+0.06)),Vector3(w*0.62,0.80,0.25),"trim")
+	shape(p+Vector3(0,3.57,facing_z*(d*0.5+1.30)),Vector3(w*0.62,0.52,0.21),"trim")
 	if p.length() < 82:
 		var title: String = TITLES[rng.randi_range(0,TITLES.size()-1)]
-		place_sign(title,p+Vector3(0,3.70,facing_z*(d*0.5+0.22)),0.0 if facing_z > 0 else PI,26,0.027,neon)
+		place_sign(title,p+Vector3(0,3.58,facing_z*(d*0.5+1.43)),0.0 if facing_z > 0 else PI,26,0.027,neon)
 	var corner := p+Vector3(facing_x*(w*0.5-0.31),h*0.355,facing_z*(d*0.5+0.12))
 	shape(corner,Vector3(0.2,h*0.46,0.11),neon)
 	shape(p+Vector3(facing_x*(w*0.5+0.09),h*0.38,facing_z*(d*0.5-0.37)),Vector3(0.10,h*0.51,0.21),neon)
