@@ -172,7 +172,7 @@ void fragment(){
 		vec2 navel=vec2(p.x,p.y-1.073);
 		float trained=step(16.,mod(adornment,32.));
 		float flat_belly=step(32.,mod(adornment,64.));
-		float definition=mix(.06+(.10+.20*variation)*flat_belly,.82+.25*variation,trained);
+		float definition=mix(.06+(.16+.23*variation)*flat_belly,1.36+.35*variation,trained);
 		float front=detail*smoothstep(.055,.115,p.z)*(1.-smoothstep(.13,.164,abs(p.x)));
 		vec2 coord=navel*vec2(1.06-.12*variation,.97+.06*variation);
 		vec4 anatomy=texture(abdomen_map,.5+coord/.32,mip_bias);
@@ -189,7 +189,7 @@ void fragment(){
 		slope+=pit*85.*(dip-.16*rim);
 		vec3 grad=u*dot(slope,dFdx(p.xy))+v*dot(slope,dFdy(p.xy));
 		NORMAL=normalize(NORMAL-front*grad*sign(det)/max(abs(det),1e-10));
-		float form=(.10*anatomy.b-.175*anatomy.a)*definition;
+		float form=(.12*anatomy.b-.195*anatomy.a)*definition;
 		float occlusion=.49*dip+.13*rim*clamp(navel.y*115.,-1.,1.);
 		float seams=.19*smoothstep(1.178,1.219,p.y)+.16*(1.-smoothstep(.952,.992,p.y));
 		tint*=1.+front*(form-occlusion-seams)*(OUTPUT_IS_SRGB?.58:1.);
@@ -204,23 +204,23 @@ void fragment(){
 		} else if(tattoo>1.5 && tattoo<2.5){
 			vec2 q=vec2(p.x-0.047,p.y-1.117);
 			float stem=abs(q.x-q.y*.54+.002*cos(q.y*110.));
-			ink=(1.0-smoothstep(.001,.003,stem))*(1.0-smoothstep(.021,.027,abs(q.y)));
+			ink=(1.0-smoothstep(.0017,.0038,stem))*(1.0-smoothstep(.021,.027,abs(q.y)));
 			for(int k=0;k<3;k++){
 				float side=k==1?-1.:1.;
 				float offset=(float(k)-1.)*.014;
 				vec2 leaf=q-vec2(offset*.54+side*.007,offset);
 				leaf.y-=side*leaf.x*.56;
-				ink=max(ink,(1.0-smoothstep(.008,.012,length(leaf*vec2(.85,1.72))))*.85);
+				ink=max(ink,(1.0-smoothstep(.009,.013,length(leaf*vec2(.85,1.60))))*.94);
 			}
 		} else if(tattoo>2.5){
 			vec2 q=vec2(p.x-0.074,p.y-1.115);
 			float a=atan(q.y,q.x);
 			float petal=abs(length(q)-(.014+.007*cos(a*5.0)));
 			float core=1.-smoothstep(.002,.004,length(q));
-			ink=core+(1.0-smoothstep(.0007,.0022,petal))*(1.0-smoothstep(.045,.056,length(q)));
-			ink=max(ink,(1.0-smoothstep(.002,.004,abs(q.y+q.x*.44)))*(1.0-smoothstep(.034,.046,abs(q.x))));
+			ink=core+(1.0-smoothstep(.0013,.0033,petal))*(1.0-smoothstep(.045,.056,length(q)));
+			ink=max(ink,(1.0-smoothstep(.003,.005,abs(q.y+q.x*.44)))*(1.0-smoothstep(.034,.046,abs(q.x))));
 		}
-		tint=mix(tint,tint*vec3(.055,.12,.19)+vec3(.009,.016,.021),min(ink,1.)*detail*.90);
+		tint=mix(tint,tint*vec3(.04,.085,.13)+vec3(.005,.009,.014),min(ink,1.)*detail*mix(.87,.98,step(1.5,tattoo)));
 		float jewel=0.0;
 		vec3 metal=vec3(.73,.83,.87);
 		vec2 local=navel;

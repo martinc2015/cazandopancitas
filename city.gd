@@ -272,6 +272,47 @@ func build_visual_horizon() -> void:
 			street_transforms.append(Transform3D(Basis.from_scale(size),
 				outward*(LIMIT+56.8)+lateral*avenue+Vector3.DOWN*0.067))
 	_add_backdrop_batch(backdrop,"CalzadasLejanas",street_transforms,mats["road"],[])
+	_add_obelisk(backdrop)
+
+# A distant landmark, not a navigation obstacle.
+func _add_obelisk(parent: Node3D) -> void:
+	var monument := Node3D.new()
+	monument.name = "Obelisco"
+	monument.position = Vector3(0.0, -0.09, -LIMIT - 13.0)
+	parent.add_child(monument)
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color("#d4ccbc")
+	stone.roughness = 0.86
+
+	# The four-sided frustum and tip line up on all faces.
+	for i in range(2):
+		var body := CylinderMesh.new()
+		body.radial_segments = 4
+		body.rings = 0
+		body.bottom_radius = 5.0 if i == 0 else 2.15
+		body.top_radius = 2.15 if i == 0 else 0.0
+		body.height = 61.5 if i == 0 else 5.8
+		var piece := MeshInstance3D.new()
+		piece.mesh = body
+		piece.material_override = stone
+		piece.rotation.y = PI / 4.0
+		piece.position.y = 30.75 if i == 0 else 64.4
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		monument.add_child(piece)
+
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color("#4d4d50")
+	dark.roughness = 1.0
+	var slit := BoxMesh.new()
+	slit.size = Vector3(0.55, 1.65, 0.065)
+	for i in range(4):
+		var inset := MeshInstance3D.new()
+		inset.mesh = slit
+		inset.material_override = dark
+		inset.rotation.y = i * PI / 2.0
+		inset.position = Vector3(0.0, 58.35, 0.0) + Vector3.BACK.rotated(Vector3.UP, inset.rotation.y) * 1.65
+		inset.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		monument.add_child(inset)
 
 func _add_backdrop_batch(parent: Node3D, label: String, transforms: Array[Transform3D],
 		material: Material, colors: Array[Color]) -> void:

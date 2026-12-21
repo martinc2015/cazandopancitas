@@ -48,6 +48,11 @@ func run() -> void:
 		await frames(3)
 		check(current_scene.scene_file_path == "res://game_session.tscn", "Jugar no entra al distrito")
 		var player = current_scene.get_node_or_null("Distrito/Explorador")
+		var obelisk := current_scene.get_node_or_null("Distrito/PerimetroVisual/Obelisco") as Node3D
+		check(obelisk != null and obelisk.position.z < -104.0 and obelisk.get_child_count() == 6, "OBELISK: missing landmark")
+		if obelisk:
+			for part in obelisk.get_children():
+				check(part is MeshInstance3D, "OBELISK: added physics to the skyline")
 		var music: AudioStreamPlayer = current_scene.get_node("Musica")
 		check(music.playing and music.stream.loop and music.volume_db < -14, "Falta música de fondo en bucle")
 		if player == null:
@@ -73,6 +78,25 @@ func run() -> void:
 		send_mouse(Vector2(-200.0,0.0))
 		check(not player.transform.basis.is_equal_approx(prior), "El ratón ya no mueve la cámara al retomar")
 		print("MOUSE LOOK Y RECAPTURA: OK")
+		var eye: float = player.head.position.y
+		for key in [KEY_CTRL, KEY_C]:
+			var evt := InputEventKey.new()
+			evt.keycode = key
+			evt.physical_keycode = key
+			evt.pressed = true
+			Input.parse_input_event(evt)
+			Input.flush_buffered_events()
+			for i in range(24):
+				player._physics_process(1.0 / 60.0)
+			check(player.crouching and player.head.position.y < eye - 0.5, "CROUCH: camera did not lower")
+			var released := evt.duplicate() as InputEventKey
+			released.pressed = false
+			Input.parse_input_event(released)
+			Input.flush_buffered_events()
+			for i in range(24):
+				player._physics_process(1.0 / 60.0)
+			check(not player.crouching and absf(player.head.position.y - eye) < 0.02, "CROUCH: camera did not recover")
+		print("CROUCH CTRL/C: OK")
 		var hud = current_scene.get_node("Distrito/Pausa")
 		var crowd = current_scene.get_node("Distrito/Peatones")
 		var detector = current_scene.get_node("Distrito/Deteccion")
