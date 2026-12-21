@@ -14,6 +14,7 @@ varying float fabric;
 uniform sampler2D abdomen_map : filter_linear_mipmap, repeat_disable;
 varying flat float adornment;
 varying flat float variation;
+varying flat float wardrobe;
 mat4 pose(int bone,int frame){
 	int x=bone*3;
 	return transpose(mat4(texelFetch(walk,ivec2(x,frame),0),texelFetch(walk,ivec2(x+1,frame),0),texelFetch(walk,ivec2(x+2,frame),0),vec4(0,0,0,1)));
@@ -26,7 +27,9 @@ void vertex(){
 	style=floor(UV2.x/256.0);
 	fabric=floor(UV2.y/256.0);
 	adornment=round(INSTANCE_CUSTOM.a*128.0);
-	variation=fract(INSTANCE_CUSTOM.r*5.7+INSTANCE_CUSTOM.b*.71+style*.37);
+	float palette_seed=fract(INSTANCE_CUSTOM.b*4.);
+	wardrobe=floor(min(INSTANCE_CUSTOM.b,.999)*4.);
+	variation=fract(INSTANCE_CUSTOM.r*5.7+palette_seed*.71+style*.37);
 	// Shape the trunk in bind pose. Keep the tracked navel and both hems fixed.
 	if(adornment>=64. && fabric==0. && VERTEX.y>.91 && VERTEX.y<1.24 && abs(VERTEX.x)<.22){
 		float y=VERTEX.y;
@@ -44,14 +47,14 @@ void vertex(){
 	}
 	float animation_time=walk_time<0.?TIME:walk_time;
 	if(VERTEX.y>1.5 && (fabric<.5 || fabric>5.5)){
-		float period=3.1+2.2*INSTANCE_CUSTOM.b;
+		float period=3.1+2.2*variation;
 		float elapsed=mod(animation_time+INSTANCE_CUSTOM.r*period+style*.47,period);
 		float close=smoothstep(.0,.065,elapsed)*(1.-smoothstep(.083,.207,elapsed));
 		VERTEX+=CUSTOM0.xyz*close;
 	}
 	// Distance travelled per stride already includes the instance scale.
 	float phase=fract(animation_time*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r)*32.;
-	float posture=INSTANCE_CUSTOM.b-.5;
+	float posture=variation-.5;
 	if(VERTEX.y>1.52){
 		float glance=.085*sin(animation_time*.76+INSTANCE_CUSTOM.r*29.)*smoothstep(1.52,1.60,VERTEX.y);
 		mat2 yaw=mat2(vec2(cos(glance),sin(glance)),vec2(-sin(glance),cos(glance)));
@@ -64,6 +67,14 @@ void vertex(){
 	int g=row+(int(phase)+1)%32;
 	ivec2 bones=ivec2(int(UV2.x)/16%16,int(UV2.x)%16);
 	if(fabric==3.0){
+		// Punk crops have a swept raised crest; bohemian hair has longer loose ends.
+		if(wardrobe==1.){
+			float crest=smoothstep(1.62,1.76,VERTEX.y)*(1.-smoothstep(.029,.091,abs(VERTEX.x)));
+			VERTEX.y+=.075*crest;
+			VERTEX.x+=.022*crest*(variation*2.-1.);
+		} else if(wardrobe==2.){
+			VERTEX.y-=.032*(1.-smoothstep(1.36,1.61,VERTEX.y));
+		}
 		// Only the hanging ends lag behind the head.
 		float ends=1.-smoothstep(1.29,1.59,VERTEX.y);
 		VERTEX.x+=.014*ends*sin(phase*.19635-.8);
@@ -167,6 +178,40 @@ void fragment(){
 		rough=.56+.09*strand;
 		spec=.23;
 		if(style==2.0 || style==12.0 || style==18.0) tint*=vec3(1.85,1.24,.95);
+	}
+	if(wardrobe>0.5 && fabric==1.){
+		float luma=dot(tint,vec3(.28,.58,.14));
+		float torso=smoothstep(.79,1.05,p.y)*(1.-smoothstep(1.45,1.59,p.y));
+		if(wardrobe==1.){
+			vec3 charcoal=mix(vec3(.040,.043,.062),vec3(.082,.041,.068),variation);
+			tint=mix(tint*.63,charcoal*(.76+luma*.73),torso);
+			float patch=1.-smoothstep(.033,.039,length(vec2((abs(p.x)-.079)*1.06,p.y-1.32)));
+			float rivet=1.-smoothstep(.004,.008,abs(fract((p.y+.011)*34.)-.5)*.029);
+			float seam=1.-smoothstep(.005,.012,abs(p.x));
+			tint+=torso*smoothstep(.06,.115,p.z)*(vec3(.57,.12,.28)*patch*.65+vec3(.35)*seam*rivet*.5);
+			rough=mix(rough,.54,torso);
+		} else if(wardrobe==2.){
+			vec2 coord=vec2(p.x*1.13,p.y-1.29);
+			float swirl=fract(length(coord)*9.0+atan(coord.y,coord.x)*.33+.16*sin(coord.x*29.));
+			vec3 ochre=mix(vec3(.62,.30,.09),vec3(.11,.48,.40),variation);
+			vec3 woven=mix(ochre,mix(vec3(.73,.53,.28),vec3(.54,.26,.49),variation),smoothstep(.22,.7,swirl));
+			tint=mix(tint,woven*(.64+luma*.79),torso*.88);
+		} else {
+			vec3 jersey=mix(vec3(.08,.30,.69),vec3(.55,.10,.12),variation);
+			float side=abs(p.x);
+			float stripe=1.-smoothstep(.010,.018,abs(side-.16));
+			float chest=smoothstep(1.22,1.245,p.y)*(1.-smoothstep(1.28,1.295,p.y));
+			vec3 panel=mix(jersey,vec3(.73,.78,.80),max(stripe,chest*.38)*.91);
+			tint=mix(tint,panel*(.74+luma*.72),torso*.89);
+		}
+	} else if(wardrobe==1. && fabric==3.){
+		vec3 dye=mix(vec3(.77,.08,.31),vec3(.13,.62,.62),step(.49,variation));
+		float crest=smoothstep(1.63,1.75,p.y)*(1.-smoothstep(.034,.084,abs(p.x)));
+		tint=mix(tint,dye*(.55+dot(tint,vec3(.24,.56,.20))*.69),crest*.94);
+	} else if(wardrobe==2. && (fabric==3. || (fabric==0. && p.z>.08))){
+		float band=smoothstep(1.621,1.636,p.y)*(1.-smoothstep(1.665,1.681,p.y));
+		vec3 textile=mix(vec3(.22,.53,.34),vec3(.79,.29,.12),variation);
+		tint=mix(tint,textile*(.76+.24*sin(p.x*77.+p.z*62.)),band*.91);
 	}
 	if(adornment>=64. && fabric<.5 && detail>.01 && p.z>.055 && p.y>.94 && p.y<1.24 && abs(p.x)<.166){
 		vec2 navel=vec2(p.x,p.y-1.073);

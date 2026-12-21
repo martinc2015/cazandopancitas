@@ -196,9 +196,49 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
       status.hidden = true;
     });
   }
+  // Keep mobile music off the WebAssembly mixer and unlock it on the Jugar tap.
+  let mobileMusic;
+  let musicState = "idle";
+  let musicWanted = false;
+  function resumeMobileMusic() {
+    const track = mobileMusic;
+    track.play().catch(() => {
+      if (musicWanted && !document.hidden && track === mobileMusic) musicState = "failed";
+    });
+  }
+  window.cazandoMusic = action => {
+    if (action === "state") return musicState;
+    if (action === "stop") {
+      musicWanted = false;
+      musicState = "idle";
+      if (mobileMusic) {
+        mobileMusic.pause();
+        if (mobileMusic.readyState) mobileMusic.currentTime = 0;
+      }
+      return;
+    }
+    if (action !== "start" || musicWanted) return;
+    if (!mobileMusic) {
+      mobileMusic = new Audio("paseo-mobile-v1.mp3");
+      mobileMusic.loop = true;
+      mobileMusic.preload = "auto";
+      mobileMusic.addEventListener("playing", () => { if (musicWanted) musicState = "playing"; });
+      mobileMusic.addEventListener("error", () => { if (musicWanted) musicState = "failed"; });
+    }
+    musicWanted = true;
+    musicState = "loading";
+    resumeMobileMusic();
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!musicWanted || !mobileMusic) return;
+    if (document.hidden) mobileMusic.pause();
+    else resumeMobileMusic();
+  });
+  window.addEventListener("pagehide", () => window.cazandoMusic("stop"));
   window.cazandoLoadStage = key => {
     mark(key);
     if (key === "portada") {
+      window.cazandoMusic("stop");
       window.cazandoMenuReady = true;
       window.cazandoCityReady = false;
       finish();

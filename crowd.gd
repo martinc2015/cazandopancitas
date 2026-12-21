@@ -20,6 +20,7 @@ const SPACE_TIME := 0.48
 const SPACE_NEIGHBORS := [Vector2i(-1,-1),Vector2i(-1,0),Vector2i(-1,1),
 	Vector2i(0,-1),Vector2i(0,0),Vector2i(0,1),Vector2i(1,-1),Vector2i(1,0),Vector2i(1,1)]
 const VARIANTS := 20
+const STREET_STYLES := ["comun","punk","hippie","deportivo"]
 const NEAR_LOD_M := 7.5
 const LOD_HYSTERESIS_M := 1.0
 const PIERCINGS := ["","aro_plata","barra_dorada","gema_azul"]
@@ -139,7 +140,13 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 			"tall":rng.randf_range(0.92,1.07) * (0.98 if appearance.presentation == "mujer" else 1.03),
 			"wide":rng.randf_range(0.94,1.09)},true)
 		route.merge(marks,true)
-		route.gait = Color(rng.randf(),route.speed/(1.23*route.wide),rng.randf(),appearance_code(marks))
+		var phase := rng.randf()
+		var wardrobe_roll := rng.randf()
+		var wardrobe := 0 if wardrobe_roll < .53 else (1 if wardrobe_roll < .67 else (2 if wardrobe_roll < .82 else 3))
+		route.street_style = STREET_STYLES[wardrobe]
+		# Compatibility quantizes instance data; leave a margin between wardrobe bands.
+		route.gait = Color(phase,route.speed/(1.23*route.wide),
+			(wardrobe + .04 + .92 * wardrobe_roll)/4.0,appearance_code(marks))
 		walkers.append(route)
 	navigation.starts.clear()
 

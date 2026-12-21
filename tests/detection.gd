@@ -28,8 +28,11 @@ func run() -> void:
 	var triple_count := 0
 	var extra_men := 0
 	var categories := {}
+	var looks := {}
 	for npc in crowd.walkers:
 		ids[npc.serial] = true
+		looks[npc.street_style] = looks.get(npc.street_style,0)+1
+		check(crowd.STREET_STYLES[mini(3,int(npc.gait.b*4.0))] == npc.street_style, "Street style channel")
 		if npc.serial >= 528 and npc.presentation == "hombre":
 			extra_men += 1
 		var bits := roundi(npc.gait.a * 128)
@@ -45,6 +48,8 @@ func run() -> void:
 				triple_count += 1
 			check(npc.type % 2 == 0 and crowd.GARMENTS[npc.type] == "deportivo", "Atributos y ropa coinciden")
 	check(ids.size() == 636, "Identificadores únicos")
+	check(looks.size() == 4 and looks.values().min() > 50, "Four street styles represented")
+	print("Estilos: ", looks)
 	check(eligible_count == 133 and extra_men == 108, "Same objectives + 108 men")
 	check(triple_count == 4 and categories.size() == 8 and categories.values().min() == 4, "Triple is the rarest")
 	print("133 objetivos, 4 triples, 108 hombres extra")

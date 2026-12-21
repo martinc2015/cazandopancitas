@@ -23,6 +23,7 @@ const meta = JSON.parse(readFileSync(join(root,"build_info.json"),"utf8"));
 const dest = join(out,"vendor","cazando-brotli-2.3.2");
 mkdirSync(dest,{recursive:true});
 cpSync(join(root,"web","vendor","cazando-brotli-2.3.2"),dest,{recursive:true});
+cpSync(join(root,"web","paseo-mobile-v1.mp3"),join(out,"paseo-mobile-v1.mp3"));
 writeFileSync(join(out,filename),compact);
 const htmlPath = join(out,"index.html");
 let html = readFileSync(htmlPath,"utf8");

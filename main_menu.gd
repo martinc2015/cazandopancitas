@@ -108,12 +108,17 @@ func _start_game() -> void:
 	if starting:
 		return
 	starting = true
-	if OS.has_feature("web") and not Touch.enabled():
-		# Request pointer lock during the gesture, before loading the district.
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if OS.has_feature("web"):
+		if Touch.enabled():
+			JavaScriptBridge.get_interface("window").call("cazandoMusic", "start")
+		else:
+			# Request pointer lock during the gesture, before loading the district.
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var tree := get_tree()
 	var error := tree.change_scene_to_file("res://game_session.tscn")
 	if error != OK:
+		if OS.has_feature("web") and Touch.enabled():
+			JavaScriptBridge.get_interface("window").call("cazandoMusic", "stop")
 		starting = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		push_error("No se pudo abrir el distrito: %s" % error_string(error))
