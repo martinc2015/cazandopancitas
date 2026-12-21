@@ -1,6 +1,6 @@
 # Cazando Pancitas · Distrito 01
 
-Prototipo de exploración urbana en primera persona. Mantené la mirada en el abdomen visible de un objetivo de frente durante un segundo, a 15 metros o menos. El aro verde muestra el progreso. Si perdés la línea de visión, el aro vuelve a empezar. Cada peatón suma una sola vez por partida. La ciudad mide aproximadamente 208 × 208 m (16 manzanas); 528 peatones recorren las veredas, las calles laterales, el mercado y los pasos peatonales; 96 usan las veredas del corredor principal. Se dibujan a medida que el jugador se acerca y se desvanecen al atravesarlos.
+Prototipo de exploración urbana en primera persona. Mantené la mirada en el abdomen visible de un objetivo de frente durante un segundo, a 15 metros o menos. El aro verde muestra el progreso. Si perdés la línea de visión, el aro vuelve a empezar. Cada peatón suma una sola vez por partida. La ciudad mide aproximadamente 208 × 208 m (16 manzanas); 588 peatones recorren las veredas, las calles laterales, el mercado y los pasos peatonales. Se dibujan a medida que el jugador se acerca y se desvanecen al atravesarlos.
 
 ## Abrirlo
 
@@ -10,10 +10,12 @@ Ejecutá `JugarCazando.cmd` en Windows o importá `project.godot` en Godot 4.4 o
 - W, A, S, D o flechas: caminar.
 - Ratón: mirar libremente. En Windows se reactiva al volver a la ventana. Si el navegador pide autorización, hacé clic en el juego.
 - Shift: correr.
-- Esc pausa y reanuda la partida. Conserva el avance de la mirada y los puntos. En la portada y en Configuración, Esc no hace nada. Si el navegador libera el ratón, un clic vuelve a capturarlo.
+- Esc pausa y reanuda la partida. Conserva el avance de la mirada y los puntos. En Configuración, Esc vuelve a la pantalla anterior. En la portada no hace nada. Si el navegador libera el ratón, un clic vuelve a capturarlo.
 - Desde la pausa podés continuar, cambiar la configuración o volver al menú principal. Volver al menú termina la partida y reinicia los puntos al jugar de nuevo.
 
 ## Puntuación
+
+La combinación de abdominales, piercing y tatuaje da **700 puntos** y tiene una fanfarria propia. Hay cuatro objetivos triples en la ciudad.
 
 Cada detección válida suma 100 puntos por el abdomen descubierto. Se acumulan 50 por abdomen plano, 150 por abdominales marcados, 150 por piercing en el ombligo y 75 por tatuaje. La cifra junto al personaje muestra cuánto ganaste y el contador de arriba a la derecha muestra el total de la partida.
 

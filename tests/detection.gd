@@ -16,7 +16,7 @@ func run() -> void:
 	var detector = city.get_node("Deteccion")
 	var crowd = city.get_node("Peatones")
 	var player = city.get_node("Explorador")
-	check(crowd.walkers.size() == 528, "528 peatones")
+	check(crowd.walkers.size() == 588, "588 peatones")
 	check(crowd.VARIANTS == 20, "20 perfiles")
 	var ids := {}
 	crowd.set_physics_process(false)
@@ -25,8 +25,13 @@ func run() -> void:
 	player.set_physics_process(false)
 	detector.set_process(false)
 	var eligible_count := 0
+	var triple_count := 0
+	var extra_men := 0
+	var categories := {}
 	for npc in crowd.walkers:
 		ids[npc.serial] = true
+		if npc.serial >= 528 and npc.presentation == "hombre":
+			extra_men += 1
 		var bits := roundi(npc.gait.a * 128)
 		check(bool(bits & 64) == npc.pancita_visible and bool(bits & 32) == npc.abdomen_plano
 			and bool(bits & 16) == npc.abdominales, "Tipo de abdomen enviado al shader")
@@ -34,9 +39,15 @@ func run() -> void:
 			"Accesorios enviados al shader")
 		if detector.eligible(npc):
 			eligible_count += 1
+			var combo_key := int(npc.abdominales)*4 + int(npc.piercing!="")*2 + int(npc.tatuaje!="")
+			categories[combo_key] = categories.get(combo_key,0)+1
+			if detector._triple(npc):
+				triple_count += 1
 			check(npc.type % 2 == 0 and crowd.GARMENTS[npc.type] == "deportivo", "Atributos y ropa coinciden")
-	check(ids.size() == 528, "Identificadores únicos")
-	check(eligible_count > 0, "Hay objetivos")
+	check(ids.size() == 588, "Identificadores únicos")
+	check(eligible_count == 133 and extra_men == 60, "Same objectives + 60 men")
+	check(triple_count == 4 and categories.size() == 8 and categories.values().min() == 4, "Triple is the rarest")
+	print("133 objetivos, 4 triples, 60 hombres extra")
 	var example: Dictionary = crowd.walkers[0]
 	var sample: Dictionary = example.duplicate()
 	sample.adult = true
@@ -50,7 +61,7 @@ func run() -> void:
 	check(detector.value(sample) == 375, "Puntos acumulables")
 	sample.abdominales = true
 	sample.abdomen_plano = false
-	check(detector.value(sample) == 475, "Abdominales")
+	check(detector.value(sample) == 700, "Abdominales")
 	sample.presentation = "hombre"
 	check(not detector.eligible(sample), "Hombre excluido")
 	sample.presentation = "mujer"
@@ -169,11 +180,11 @@ func run() -> void:
 	detector.sound.finished.connect(func(): finished[0] += 1)
 	AudioServer.set_bus_volume_db(0,-6.0)
 	detector._process(0.01)
-	check(detector.total == 475 and detector.alert_time == 1.0 and detector.sound.playing,"Puntos y alerta simultáneos")
+	check(detector.total == 700 and detector.alert_time == 1.0 and detector.sound.playing,"Puntos y alerta simultáneos")
 	check(is_equal_approx(AudioServer.get_bus_volume_db(0),-6.0),"Respeta el volumen")
 	await create_timer(0.55).timeout
 	detector._confirm(twin.duplicate())
-	check(detector.total == 475 and not detector.sound.playing and finished[0] == 1,"Un premio y un sonido por ID")
+	check(detector.total == 700 and not detector.sound.playing and finished[0] == 1,"Un premio y un sonido por ID")
 	sample.render_pos.x = 0
 	twin.render_pos = Vector2(0,-2)
 	detector._process(0.1)
@@ -182,17 +193,17 @@ func run() -> void:
 	detector._process(0.1)
 	detector._process(1.0)
 	await create_timer(0.55).timeout
-	check(detector.total == 950 and detector.scored.size() == 2 and finished[0] == 2,"Dos idénticos puntúan una vez cada uno")
+	check(detector.total == 1400 and detector.scored.size() == 2 and finished[0] == 2,"Dos idénticos puntúan una vez cada uno")
 	detector._process(1.1)
-	check(detector.total == 950 and not detector.sound.playing,"No repite al mantener la mirada")
+	check(detector.total == 1400 and not detector.sound.playing,"No repite al mantener la mirada")
 	check_combinations(detector, sample)
 	await create_timer(0.55).timeout
 	print("Detección: ", "OK" if failures == 0 else "%d fallos" % failures)
 	quit(0 if failures == 0 else 1)
 
 func check_combinations(detector, sample: Dictionary) -> void:
-	var sums := [100,150,250,300,250,300,400,450,175,225,325,375,325,375,475,525]
-	var sounds := [0,0,1,1,1,1,2,2,0,0,1,1,1,1,2,2]
+	var sums := [100,150,250,300,250,300,400,450,175,225,325,375,325,375,700,750]
+	var sounds := [0,0,1,1,1,1,2,2,0,0,1,1,1,1,3,3]
 	var accumulated: int = detector.total
 	check(detector.sound.max_polyphony == 1, "Alerta monofónica")
 	for cue in detector.cues:
@@ -208,7 +219,10 @@ func check_combinations(detector, sample: Dictionary) -> void:
 		print("Audio %.3f s, pico %d, RMS %.0f" % [cue.get_length(),peak,rms])
 	check(detector.cues[0].data == detector._alert_sound().data, "Sonido habitual")
 	check(detector.cues[0].data != detector.cues[1].data and detector.cues[1].data != detector.cues[2].data
-		and detector.cues[0].data != detector.cues[2].data, "Tres sonidos distintos")
+		and detector.cues[0].data != detector.cues[2].data, "Tres sonidos clasicos distintos")
+	check(detector.cues[3].get_length() > detector.cues[2].get_length(), "Fanfare has its own cue")
+	for i in 3:
+		check(detector.cues[3].data != detector.cues[i].data, "Exclusive triple cue")
 	for mask in 16:
 		var combo := sample.duplicate()
 		combo.serial = 20000 + mask

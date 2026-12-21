@@ -11,7 +11,8 @@ const FLAT_BONUS := 50
 const ABS_BONUS := 150
 const PIERCING_BONUS := 150
 const TATTOO_BONUS := 75
-enum Cue { NORMAL, SPECIAL, DOUBLE }
+const TRIPLE_BONUS := 225
+enum Cue { NORMAL, SPECIAL, DOUBLE, TRIPLE }
 static var cues: Array[AudioStreamWAV] = []
 
 var max_distance := MAX_DISTANCE
@@ -66,7 +67,7 @@ func _ready() -> void:
 	overlay.draw.connect(_draw_overlay)
 	add_child(overlay)
 	if cues.is_empty():
-		cues.assign([_alert_sound(), _chime([659.25, 987.77]), _chime([659.25, 987.77, 1318.51])])
+		cues.assign([_alert_sound(), _chime([659.25, 987.77]), _chime([659.25, 987.77, 1318.51]), _rare_fanfare()])
 	sound = AudioStreamPlayer.new()
 	sound.max_polyphony = 1
 	sound.volume_db = -14.0
@@ -75,13 +76,17 @@ func _ready() -> void:
 static func eligible(npc: Dictionary) -> bool:
 	return npc.adult and npc.presentation == "mujer" and npc.abdomen_expuesto and npc.pancita_visible
 
+static func _triple(npc: Dictionary) -> bool:
+	return npc.abdominales and npc.piercing != "" and npc.tatuaje != ""
+
 func value(npc: Dictionary) -> int:
 	if not eligible(npc):
 		return 0
 	return (points.base + (points.flat if npc.abdomen_plano else 0)
 		+ (points.abs if npc.abdominales else 0)
 		+ (points.piercing if npc.piercing != "" else 0)
-		+ (points.tattoo if npc.tatuaje != "" else 0))
+		+ (points.tattoo if npc.tatuaje != "" else 0)
+		+ (TRIPLE_BONUS if _triple(npc) else 0))
 
 func _project_visible(npc: Dictionary, camera: Camera3D) -> Vector2:
 	if not eligible(npc) or scored.has(npc.serial):
@@ -173,7 +178,7 @@ func _confirm(npc: Dictionary) -> void:
 	alert_points = value(npc)
 	alert_time = 1.0
 	total += alert_points
-	alert_cue = int(npc.abdominales) + int(npc.piercing != "")
+	alert_cue = Cue.TRIPLE if _triple(npc) else int(npc.abdominales) + int(npc.piercing != "")
 	sound.stream = cues[alert_cue]
 	sound.play()
 	hint_time = 0.0
@@ -241,9 +246,12 @@ func _draw_points(font: Font, at: Vector2, dark: Color, opacity: float) -> void:
 		scale += 0.22 * pulse
 		size = 34 if alert_cue == Cue.DOUBLE else 30
 		color = Color(1.0,0.84,0.32,opacity)
+		if alert_cue == Cue.TRIPLE:
+			size = 39
+			color = Color(0.43,1.0,0.96,opacity)
 		# Short rays around the award leave the reticle clear.
 		if age < 0.28:
-			var glow := Color(1.0,0.83,0.28,0.9 * pulse)
+			var glow := Color(color.r,color.g,color.b,0.9 * pulse)
 			for i in 10:
 				var dir := Vector2.from_angle(TAU * i / 10.0)
 				var start := at + dir * Vector2(55,25) * (1.0 + age)
@@ -273,6 +281,31 @@ static func _chime(notes: Array) -> AudioStreamWAV:
 			var envelope := smoothstep(0.0, 0.008, age) * pow(1.0 - age / 0.23, 2)
 			sample += envelope * (sin(phase) + 0.22 * sin(phase * 2.0))
 		bytes.encode_s16(i * 2, roundi(13500 * sample))
+	stream.data = bytes
+	return stream
+
+# Four synth notes resolve into a bright chord, rendered to one clip.
+static func _rare_fanfare() -> AudioStreamWAV:
+	var stream := AudioStreamWAV.new()
+	stream.mix_rate = 22050
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	var frames := int(0.49 * stream.mix_rate)
+	var bytes := PackedByteArray()
+	bytes.resize(frames * 2)
+	var notes := [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
+	var starts := [0.0, 0.067, 0.134, 0.201, 0.201, 0.201]
+	for i in frames:
+		var at := float(i) / stream.mix_rate
+		var signal_value := 0.0
+		for j in notes.size():
+			var age: float = at - starts[j]
+			if age < 0.0:
+				continue
+			var env := smoothstep(0.0, 0.008, age) * exp(-age * (15.5 if j < 3 else 9.5))
+			var phase: float = TAU * notes[j] * age
+			signal_value += env * (sin(phase) + 0.19 * sin(phase * 2.0) + 0.08 * sin(phase * 3.0)) * (1.0 if j < 3 else 0.65)
+		var end_fade := 1.0 - smoothstep(0.37, 0.489, at)
+		bytes.encode_s16(i*2, roundi(tanh(signal_value * 0.55) * 20300.0 * end_fade))
 	stream.data = bytes
 	return stream
 

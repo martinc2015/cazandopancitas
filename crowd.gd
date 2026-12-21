@@ -4,7 +4,9 @@ extends Node3D
 const BODY_BOUNDS := AABB(Vector3(-1.1, -0.25, -1.1), Vector3(2.2, 2.65, 2.2))
 const WALK_OFFSET := 7.70
 const DISTANT_DRAW_M := 56.0
-const PEDESTRIAN_COUNT := 528
+const BASE_PEDESTRIAN_COUNT := 528
+const EXTRA_MEN := 60
+const PEDESTRIAN_COUNT := BASE_PEDESTRIAN_COUNT + EXTRA_MEN
 # City geometry: road top 0, sidewalk top .1455, market podium top .29.
 const PAVEMENT := 0.1455
 const MARKET_TOP := 0.29
@@ -59,6 +61,23 @@ var previous_view := Transform3D()
 var previous_projection := Projection()
 
 
+func _style_for(serial: int) -> int:
+	if serial >= BASE_PEDESTRIAN_COUNT:
+		return 1 + ((serial - BASE_PEDESTRIAN_COUNT) * 7 % (VARIANTS / 2)) * 2
+	return (serial*9+int(serial/VARIANTS)*7) % VARIANTS
+
+func _route_for(serial: int) -> Dictionary:
+	if serial < BASE_PEDESTRIAN_COUNT:
+		return route_at(serial)
+	# Interleave new people between existing slots in the long sidewalk routes.
+	var extra := serial - BASE_PEDESTRIAN_COUNT
+	var central := extra < 36
+	var base := extra*37 % 144 if central else 144+(extra-36)*17 % 208
+	var route := route_at(base)
+	var stride := float(route.hi-route.lo) / (18.0 if central else 13.0)
+	route.at = clampf(route.at+stride*0.46,route.lo+0.3,route.hi-0.3)
+	return route
+
 func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 	if not walkers.is_empty():
 		return
@@ -69,6 +88,10 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 	visible_slots.resize(VARIANTS*3)
 	batch_bounds.resize(VARIANTS*3)
 	shared_material = material()
+	var slots := PackedInt32Array()
+	slots.resize(VARIANTS)
+	for i in count:
+		slots[_style_for(i)] += 1
 	for batch in range(VARIANTS*3):
 		var style := batch%VARIANTS
 		var level := int(batch/VARIANTS)
@@ -79,7 +102,7 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 		mm.use_custom_data = true
 		var source := mesh_asset(style,level)
 		mm.mesh = load(source) as ArrayMesh
-		mm.instance_count = maxi(0,int(ceil(float(count) / float(VARIANTS))))
+		mm.instance_count = slots[style]
 		mm.visible_instance_count = 0
 		var mesh := MultiMeshInstance3D.new()
 		mesh.name = "Pedestrians_%02d_%s" % [style,["near","mid","far"][level]]
@@ -89,9 +112,8 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 		add_child(mesh)
 		batches.append(mm)
 	for i in count:
-		var route := route_at(i % PEDESTRIAN_COUNT)
-		# Mix appearances per lane without changing the balanced per-style capacities.
-		var type := (i*9+int(i/VARIANTS)*7) % VARIANTS
+		var route := _route_for(i)
+		var type := _style_for(i)
 		var appearance := _look(type)
 		var marks := abdomen_details(i,appearance.abdomen_expuesto)
 		navigation.spawn(route,Vector2(player.global_position.x,player.global_position.z))
@@ -390,5 +412,11 @@ func abdomen_details(serial: int, visible: bool) -> Dictionary:
 	var athletic := visible and roll % 9 < 3
 	var pierce := int(roll/11.0) % 4 if visible and roll % 7 < 4 else 0
 	var ink := int(roll/61.0) % 4 if visible and roll % 10 < 5 else 0
+	# Keep the rare triple on just four of the base city's genuine candidates.
+	if athletic and pierce > 0 and ink > 0 and int(roll/101.0) % 8 >= 4:
+		if serial % 2 == 0:
+			ink = 0
+		else:
+			pierce = 0
 	return {"pancita_visible":visible,"abdomen_plano":visible and not athletic,"abdominales":athletic,"piercing":PIERCINGS[pierce],
 		"tatuaje":TATTOOS[ink],"adornment":ink+4*pierce+(16 if athletic else 0)}
