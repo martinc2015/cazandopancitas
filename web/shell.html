@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cazando Pancitas</title>
+$GODOT_HEAD_INCLUDE
+<style>
+html,body,canvas{margin:0;width:100%;height:100%;background:#090e17;color:#f7fbff;font:16px system-ui}
+canvas{display:block;outline:none}
+#status{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 30%,#1b3444,#090e17 72%);text-align:center}
+.panel{width:min(86%,30rem)} h1{font-size:clamp(1.8rem,7vw,3.2rem);margin:0 0 1rem}
+p{color:#b8ccd4} #bytes{min-height:1.4em;font-variant-numeric:tabular-nums}
+progress{width:100%;height:.82rem;accent-color:#43d69d}
+button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7rem 1.3rem;border:0;border-radius:.5rem;cursor:pointer}
+[hidden]{display:none!important}
+#version{position:fixed;bottom:1rem;color:#91aab8;font-size:.85rem}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Tu navegador no admite el juego.</canvas>
+<div id="status">
+  <div class="panel">
+    <h1>Cazando Pancitas</h1>
+    <p id="phase" role="status">Conectando…</p>
+    <progress id="progress" aria-label="Descarga del juego"></progress>
+    <p id="bytes" aria-hidden="true"></p>
+    <button id="retry" type="button" hidden>Reintentar</button>
+  </div>
+  <span id="version"></span>
+</div>
+<noscript>Activá JavaScript para jugar.</noscript>
+<script>
+(() => {
+  "use strict";
+  const status = document.querySelector("#status");
+  const phase = document.querySelector("#phase");
+  const bar = document.querySelector("#progress");
+  const bytes = document.querySelector("#bytes");
+  const retry = document.querySelector("#retry");
+  const release = "__CAZANDO_RELEASE__";
+  const compact = "__CAZANDO_COMPACT__";
+  const compactBytes = Number("__CAZANDO_COMPACT_BYTES__");
+  if (!release.startsWith("__")) document.querySelector("#version").textContent = release;
+  const config = $GODOT_CONFIG;
+  const start = performance.now();
+  window.cazandoLoadTimings = {};
+  const mark = name => (window.cazandoLoadTimings[name] = Math.round(performance.now() - start));
+  const net = new Map();
+  const expected = { "index.wasm": compactBytes || config.fileSizes["index.wasm"], main: config.fileSizes[config.mainPack || "index.pck"] };
+  const MB = n => (n / 1e6).toFixed(1).replace(".", ",");
+  let ready = false, booted = false, failed = false;
+  let watchdog;
+  const nativeFetch = window.fetch.bind(window);
+  function fail(message) {
+    if (ready || failed) return;
+    failed = true;
+    clearTimeout(watchdog);
+    phase.textContent = message;
+    bytes.textContent = "";
+    bar.hidden = true;
+    retry.hidden = false;
+  }
+  function heartbeat() {
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => fail("La carga se detuvo. Revisá la conexión o probá otro navegador."), 25000);
+  }
+  function showPhase(label) {
+    if (failed) return;
+    phase.textContent = label;
+    bytes.textContent = "";
+    bar.removeAttribute("value");
+    heartbeat();
+  }
+  function transfer(key, done, total) {
+    if (failed || ready) return;
+    net.set(key, [done, total]);
+    const a = net.get("index.wasm") || [0, expected["index.wasm"] || 0];
+    const b = net.get("main") || [0, expected.main || 0];
+    const count = a[0] + b[0], size = a[1] + b[1];
+    phase.textContent = "Descargando el juego…";
+    if (size > 0) {
+      bar.max = size; bar.value = Math.min(count, size);
+      bytes.textContent = MB(count) + " de " + MB(size) + " MB";
+    }
+    heartbeat();
+  }
+  const fetchTracked = async (request, init, key, sizeHint) => {
+    const res = await nativeFetch(request, init);
+    if (!res.ok || !res.body) return res;
+    // Pages may gzip a response; body counts decoded bytes in that case.
+    const total = res.headers.get("Content-Encoding") ? sizeHint : Number(res.headers.get("Content-Length")) || sizeHint;
+    let count = 0;
+    const stream = res.body.pipeThrough(new TransformStream({transform(chunk, controller) {
+      count += chunk.length;
+      transfer(key, count, Math.max(total, count));
+      controller.enqueue(chunk);
+    }}));
+    return new Response(stream, {status:res.status, statusText:res.statusText, headers:res.headers});
+  };
+  window.fetch = async (request, init) => {
+    const url = new URL(typeof request === "string" || request instanceof URL ? request : request.url, location.href);
+    const name = url.pathname.split("/").pop();
+    if (url.origin !== location.origin) return nativeFetch(request, init);
+    if (name === "index.wasm") {
+      if (compactBytes && !compact.startsWith("__")) {
+        try {
+          const [res, codec] = await Promise.all([
+            fetchTracked(compact, init, "index.wasm", compactBytes),
+            import("./vendor/cazando-brotli-2.3.2/brotli_dec_wasm.js"),
+          ]);
+          if (!res.ok) throw Error("Motor compacto no disponible");
+          await codec.default();
+          const decoded = codec.brotli_dec(new Uint8Array(await res.arrayBuffer()));
+          if (decoded.length !== config.fileSizes["index.wasm"]) throw Error("Motor compacto incompleto");
+          mark("motor_compacto");
+          return new Response(decoded, {headers:{"Content-Type":"application/wasm","Content-Length":String(decoded.length)}});
+        } catch (_) {
+          net.delete("index.wasm");
+          showPhase("Reconectando con el motor estándar…");
+        }
+      }
+      return fetchTracked(request, init, "index.wasm", config.fileSizes["index.wasm"]);
+    }
+    if (name.endsWith(".pck")) return fetchTracked(request, init, "main", expected.main);
+    return nativeFetch(request, init);
+  };
+  function finish() {
+    if (!booted || ready || failed || !window.cazandoCityReady) return;
+    ready = true;
+    clearTimeout(watchdog);
+    window.fetch = nativeFetch;
+    requestAnimationFrame(() => {
+      window.cazandoReadyTime = performance.now();
+      status.remove();
+    });
+  }
+  window.cazandoLoadStage = key => {
+    mark(key);
+    if (key === "ciudad_lista") { window.cazandoCityReady = true; finish(); return; }
+    const stage = {preparacion:"Preparando el distrito…", edificios:"Armando la ciudad…", peatones:"Poblando las calles…"}[key];
+    if (stage) showPhase(stage);
+  };
+  retry.onclick = () => location.reload();
+  const loader = document.createElement("script");
+  loader.src = "$GODOT_URL";
+  loader.onerror = () => fail("No se pudo cargar el motor del juego.");
+  loader.onload = async () => {
+    if (failed) return;
+    try {
+      if (Engine.getMissingFeatures({threads:$GODOT_THREADS_ENABLED}).length)
+        return fail("Este navegador no permite iniciar el juego. Probá Chrome, Edge o Firefox con WebGL 2.");
+      showPhase("Descargando el juego…");
+      await new Engine(config).startGame();
+      booted = true;
+      mark("motor_listo");
+      finish();
+    } catch (err) { console.error(err); fail("No se pudo iniciar el juego. Probá de nuevo."); }
+  };
+  document.head.appendChild(loader);
+  heartbeat();
+})();
+</script>
+</body>
+</html>

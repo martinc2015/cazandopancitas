@@ -4,8 +4,8 @@ extends Node3D
 ## All geometry and clothes are original, generated here.
 const CITY_LIMIT := 100.0
 const WALK_OFFSET := 7.70
-const DISTANT_DRAW_M := 76.0
-const PEDESTRIAN_COUNT := 352
+const DISTANT_DRAW_M := 56.0
+const PEDESTRIAN_COUNT := 528
 const GROUND := 0.16
 const VARIANTS := 12
 const SKINS := ["#f2bc97", "#bc7952", "#85503a", "#d7a279", "#d9ac87", "#603e34"]
@@ -62,6 +62,8 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	for style in VARIANTS:
+		if OS.has_feature("web") and style > 0 and style % 4 == 0:
+			await get_tree().process_frame
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
@@ -101,42 +103,42 @@ func route_at(i: int) -> Dictionary:
 	var lo := -52.0
 	var hi := 53.0
 	var speed_base := 1.24
-	if i < 96:
+	if i < 144:
 		track = i % 4
 		slot = int(i/8)
 		phase = int(i/4) % 2
-		per_lane = 12
+		per_lane = 18
 		along_z = track < 2
 		base = (-1.0 if track % 2 == 0 else 1.0)*WALK_OFFSET
-	elif i < 240:
+	elif i < 352:
 		region = "laterales"
-		var local := i-96
+		var local := i-144
 		track = local % 8
 		slot = int(local/16)
 		phase = int(local/8)%2
-		per_lane = 9
+		per_lane = 13
 		along_z = track < 4
 		base = (-48.0 if track % 4 < 2 else 48.0) + (-1.0 if track % 2 == 0 else 1.0)*WALK_OFFSET
 		lo = -94.0
 		hi = 94.0
-	elif i < 312:
+	elif i < 456:
 		region = "perimetro"
-		var local := i-240
+		var local := i-352
 		track = local % 4
 		slot = int(local/8)
 		phase = int(local/4)%2
-		per_lane = 9
+		per_lane = 13
 		along_z = track < 2
 		base = (-1.0 if track%2 == 0 else 1.0)*(96.0-WALK_OFFSET)
 		lo = -92.0
 		hi = 92.0
-	elif i < 336:
+	elif i < 496:
 		region = "mercado"
-		var local := i-312
+		var local := i-456
 		track = local % 2
 		slot = int(local/4)
 		phase = int(local/2)%2
-		per_lane = 6
+		per_lane = 10
 		along_z = false
 		base = -12.75 if track == 0 else -20.2
 		lo = 10.8
@@ -145,11 +147,11 @@ func route_at(i: int) -> Dictionary:
 		speed_base = 0.91
 	else:
 		region = "cruces"
-		var local := i-336
+		var local := i-496
 		track = local % 4
 		slot = int(local/8)
 		phase = int(local/4)%2
-		per_lane = 2
+		per_lane = 4
 		along_z = track >= 2
 		base = -6.35 if track%2 == 0 else 6.35
 		lo = -12.3

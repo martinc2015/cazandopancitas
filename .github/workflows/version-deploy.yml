@@ -70,6 +70,7 @@ jobs:
           for extension in html js wasm pck; do
             test -s "$RUNNER_TEMP/cazando-pages/index.$extension"
           done
+          node scripts/prepare_web.mjs "$RUNNER_TEMP/cazando-pages"
           : > "$RUNNER_TEMP/cazando-pages/.nojekyll"
       - uses: actions/upload-artifact@v4
         with:

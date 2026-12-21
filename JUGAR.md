@@ -1,6 +1,6 @@
 # Cazando Pancitas · Distrito 01
 
-Prototipo de exploración urbana en primera persona. No incluye misiones, combate, tráfico controlable ni interacción con peatones. La ciudad mide aproximadamente 208 × 208 m (16 manzanas); 352 peatones recorren las veredas, las calles laterales, el mercado y los pasos peatonales; 96 usan las veredas del corredor principal. Se dibujan a medida que el jugador se acerca y se apartan un poco si te acercás.
+Prototipo de exploración urbana en primera persona. No incluye misiones, combate, tráfico controlable ni interacción con peatones. La ciudad mide aproximadamente 208 × 208 m (16 manzanas); 528 peatones recorren las veredas, las calles laterales, el mercado y los pasos peatonales; 96 usan las veredas del corredor principal. Se dibujan a medida que el jugador se acerca y se apartan un poco si te acercás.
 
 ## Abrirlo
 

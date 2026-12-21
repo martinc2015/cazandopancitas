@@ -14,11 +14,23 @@ var meshes := {}
 var rng := RandomNumberGenerator.new()
 var player: CharacterBody3D
 
+func _web_loading(stage: String) -> void:
+	if OS.has_feature("web"):
+		var browser := JavaScriptBridge.get_interface("window")
+		browser.call("cazandoLoadStage", stage)
+
 func _ready() -> void:
+	if OS.has_feature("web"):
+		hide()
+		_web_loading("preparacion")
+		await get_tree().process_frame
 	rng.seed = 918302
 	build_materials()
 	build_atmosphere()
 	build_road_grid()
+	if OS.has_feature("web"):
+		_web_loading("edificios")
+		await get_tree().process_frame
 	build_blocks()
 	build_transit()
 	submit_batches()
@@ -27,14 +39,23 @@ func _ready() -> void:
 	player.position = Vector3(7.7, 0.23, 21.0)
 	player.rotation.y = 0.26
 	add_child(player)
+	if OS.has_feature("web"):
+		_web_loading("peatones")
+		await get_tree().process_frame
 	if ResourceLoader.exists("res://crowd.gd"):
 		var people = load("res://crowd.gd").new()
 		people.name = "Peatones"
 		add_child(people)
-		people.setup(player)
+		if OS.has_feature("web"):
+			await people.setup(player)
+		else:
+			people.setup(player)
 	var hud := Splash.new()
 	add_child(hud)
 	player.state_changed.connect(hud.update_state)
+	if OS.has_feature("web"):
+		show()
+		_web_loading("ciudad_lista")
 
 func material(key: String, hue: String, metallic := 0.0, rough := 0.7, emission := 0.0) -> void:
 	var m := StandardMaterial3D.new()

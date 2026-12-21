@@ -29,7 +29,7 @@ func run() -> void:
 	check(player.is_on_floor(), "El jugador cae al piso y queda parado")
 	check(player.get_viewport().get_camera_3d() != null, "Cámara en primera persona activa")
 	var people = city.get_node("Peatones")
-	check(people.walkers.size() == 352, "Hay 352 peatones")
+	check(people.walkers.size() == 528, "Hay 528 peatones")
 	var counts := {}
 	var near := 0
 	var hub := 0
@@ -44,9 +44,9 @@ func run() -> void:
 	for batch in people.batches:
 		packed += batch.visible_instance_count
 	print("Densidad: salida (32 m) %d | cruce central %d | enviados a render %d" % [near,hub,packed])
-	check(counts == {"centro":96,"laterales":144,"perimetro":72,"mercado":24,"cruces":16}, "El flujo cubre todas las zonas")
+	check(counts == {"centro":144,"laterales":208,"perimetro":104,"mercado":40,"cruces":32}, "El flujo cubre todas las zonas")
 	check(near >= 55 and hub >= 30, "Gente en torno a la salida y en el cruce")
-	check(packed >= near and packed < 280, "El lote visible descarta peatones distantes")
+	check(packed >= near and packed < 320, "El lote visible descarta peatones distantes")
 	var start_at: float = people.walkers[0].at
 	await step(16)
 	check(absf(people.walkers[0].at - start_at) > 0.1, "La gente realmente se mueve")
