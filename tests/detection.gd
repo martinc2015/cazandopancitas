@@ -16,7 +16,7 @@ func run() -> void:
 	var detector = city.get_node("Deteccion")
 	var crowd = city.get_node("Peatones")
 	var player = city.get_node("Explorador")
-	check(crowd.walkers.size() == 588, "588 peatones")
+	check(crowd.walkers.size() == 636, "636 peatones")
 	check(crowd.VARIANTS == 20, "20 perfiles")
 	var ids := {}
 	crowd.set_physics_process(false)
@@ -44,10 +44,10 @@ func run() -> void:
 			if detector._triple(npc):
 				triple_count += 1
 			check(npc.type % 2 == 0 and crowd.GARMENTS[npc.type] == "deportivo", "Atributos y ropa coinciden")
-	check(ids.size() == 588, "Identificadores únicos")
-	check(eligible_count == 133 and extra_men == 60, "Same objectives + 60 men")
+	check(ids.size() == 636, "Identificadores únicos")
+	check(eligible_count == 133 and extra_men == 108, "Same objectives + 108 men")
 	check(triple_count == 4 and categories.size() == 8 and categories.values().min() == 4, "Triple is the rarest")
-	print("133 objetivos, 4 triples, 60 hombres extra")
+	print("133 objetivos, 4 triples, 108 hombres extra")
 	var example: Dictionary = crowd.walkers[0]
 	var sample: Dictionary = example.duplicate()
 	sample.adult = true
@@ -182,7 +182,7 @@ func run() -> void:
 	detector._process(0.01)
 	check(detector.total == 700 and detector.alert_time == 1.0 and detector.sound.playing,"Puntos y alerta simultáneos")
 	check(is_equal_approx(AudioServer.get_bus_volume_db(0),-6.0),"Respeta el volumen")
-	await create_timer(0.55).timeout
+	await settle_audio(detector.sound)
 	detector._confirm(twin.duplicate())
 	check(detector.total == 700 and not detector.sound.playing and finished[0] == 1,"Un premio y un sonido por ID")
 	sample.render_pos.x = 0
@@ -192,14 +192,22 @@ func run() -> void:
 	twin.render_pos.x = 1
 	detector._process(0.1)
 	detector._process(1.0)
-	await create_timer(0.55).timeout
+	await settle_audio(detector.sound)
 	check(detector.total == 1400 and detector.scored.size() == 2 and finished[0] == 2,"Dos idénticos puntúan una vez cada uno")
 	detector._process(1.1)
 	check(detector.total == 1400 and not detector.sound.playing,"No repite al mantener la mirada")
 	check_combinations(detector, sample)
-	await create_timer(0.55).timeout
+	await settle_audio(detector.sound)
 	print("Detección: ", "OK" if failures == 0 else "%d fallos" % failures)
 	quit(0 if failures == 0 else 1)
+
+func settle_audio(sound: AudioStreamPlayer) -> void:
+	# Dummy audio buffering and GPU/CI scheduling can outlast the clip duration.
+	var deadline := Time.get_ticks_msec() + 1800
+	while sound.playing and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(not sound.playing, "Audio did not finish before the deadline")
+	await process_frame
 
 func check_combinations(detector, sample: Dictionary) -> void:
 	var sums := [100,150,250,300,250,300,400,450,175,225,325,375,325,375,700,750]

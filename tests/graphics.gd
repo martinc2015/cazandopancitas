@@ -34,7 +34,7 @@ func run() -> void:
 		await process_frame
 		ok = ok and city.player.options_open and not city.player.locked
 		ok = ok and graphics.read_level() == level and graphics.level == level
-		ok = ok and crowd.walkers.size() == 588 and crowd.batches.size() == 60
+		ok = ok and crowd.walkers.size() == 636 and crowd.batches.size() == 60
 		ok = ok and crowd.lod_distances == graphics.WINDOWS[level][7]
 		ok = ok and city.sun.directional_shadow_max_distance == graphics.WINDOWS[level][1]
 		ok = ok and city.environment.ssao_enabled == (level == 2 and RenderingServer.get_current_rendering_method() == "forward_plus")

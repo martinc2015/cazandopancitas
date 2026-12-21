@@ -22,7 +22,7 @@ func run() -> void:
 
 func check_paths(crowd) -> void:
 	var nav = crowd.navigation
-	check(crowd.walkers.size() == 588 and nav.paths.size() == 22, "Población y rutas")
+	check(crowd.walkers.size() == 636 and nav.paths.size() == 22, "Población y rutas")
 	check(nav.obstacles.size() > 1000, "Faltan obstáculos")
 	var spawned: Array[Vector2] = []
 	var nearest := INF

@@ -1,6 +1,6 @@
 ﻿# Peatones del Distrito 01
 
-588 adultos, 20 perfiles, 10 conjuntos base, 3 niveles de detalle. Cinco perfiles femeninos llevan top deportivo y cinco llevan el abdomen cubierto. Las edades del catálogo son valores de diseño, con morfologías joven y mayor. Las contexturas combinan objetivos de peso, proporción corporal y escalas por instancia.
+636 adultos, 20 perfiles, 10 conjuntos base, 3 niveles de detalle. Cinco perfiles femeninos llevan top deportivo y cinco llevan el abdomen cubierto. Las edades del catálogo son valores de diseño, con morfologías joven y mayor. Las contexturas combinan objetivos de peso, proporción corporal y escalas por instancia.
 
 ## Procedencia
 
@@ -8,7 +8,7 @@ La [malla hm08](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0
 
 ## Ejecución
 
-Godot importa los glTF durante la preparación. Las mallas .res almacenan los dos pesos dominantes por vértice. UV2 codifica el perfil, los índices de hueso, el peso y la superficie. El shader interpola matrices de 15 huesos entre 32 muestras de un ciclo de marcha compartido, con velocidad y fase individuales. La textura walk.res contiene tres filas por matriz y una fila de textura por muestra de cada cuerpo. No hay 588 AnimationPlayers en ejecución.
+Godot importa los glTF durante la preparación. Las mallas .res almacenan los dos pesos dominantes por vértice. UV2 codifica el perfil, los índices de hueso, el peso y la superficie. El shader interpola matrices de 15 huesos entre 32 muestras de un ciclo de marcha compartido, con velocidad y fase individuales. La textura walk.res contiene tres filas por matriz y una fila de textura por muestra de cada cuerpo. No hay 636 AnimationPlayers en ejecución.
 
 Los MultiMesh usan las mismas texturas y material. Se cambia de nivel a 7,5 y 23 metros con histéresis de un metro. A más de 56 metros solo se simula la ruta. Cerca hay unas 30 mil caras por persona, en el nivel intermedio unas 5200 y lejos unas 980. Las sombras dinámicas de peatones se limitan al primer nivel.
 

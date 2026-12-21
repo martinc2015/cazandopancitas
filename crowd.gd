@@ -5,7 +5,7 @@ const BODY_BOUNDS := AABB(Vector3(-1.1, -0.25, -1.1), Vector3(2.2, 2.65, 2.2))
 const WALK_OFFSET := 7.70
 const DISTANT_DRAW_M := 56.0
 const BASE_PEDESTRIAN_COUNT := 528
-const EXTRA_MEN := 60
+const EXTRA_MEN := 108
 const PEDESTRIAN_COUNT := BASE_PEDESTRIAN_COUNT + EXTRA_MEN
 # City geometry: road top 0, sidewalk top .1455, market podium top .29.
 const PAVEMENT := 0.1455
@@ -45,6 +45,8 @@ var lod_distances := Vector3(NEAR_LOD_M, MID_LOD_M, DISTANT_DRAW_M)
 var shared_material: ShaderMaterial
 var player: Node3D
 var rng := RandomNumberGenerator.new()
+var route_rng := RandomNumberGenerator.new()
+var route_shift := Vector3i.ZERO
 var batches: Array[MultiMesh] = []
 var walkers: Array[Dictionary] = []
 var visible_slots := PackedInt32Array()
@@ -69,13 +71,19 @@ func _style_for(serial: int) -> int:
 func _route_for(serial: int) -> Dictionary:
 	if serial < BASE_PEDESTRIAN_COUNT:
 		return route_at(serial)
-	# Interleave new people between existing slots in the long sidewalk routes.
+	# Same safe sidewalk network; pick a different set of outgoing lanes per session.
 	var extra := serial - BASE_PEDESTRIAN_COUNT
-	var central := extra < 36
-	var base := extra*37 % 144 if central else 144+(extra-36)*17 % 208
+	var base := 0
+	if extra < 48:
+		base = (extra*37 + route_shift.x) % 144
+	elif extra < 96:
+		base = 144 + ((extra-48)*17 + route_shift.y) % 208
+	else:
+		base = 352 + ((extra-96)*17 + route_shift.z) % 104
 	var route := route_at(base)
-	var stride := float(route.hi-route.lo) / (18.0 if central else 13.0)
-	route.at = clampf(route.at+stride*0.46,route.lo+0.3,route.hi-0.3)
+	var stride := float(route.hi-route.lo) / (18.0 if extra < 48 else 13.0)
+	route.at = clampf(route.at+stride*route_rng.randf_range(0.42,0.49),route.lo+0.3,route.hi-0.3)
+	route.speed += route_rng.randf_range(-0.055,0.055)
 	return route
 
 func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
@@ -85,6 +93,12 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 	if navigation == null:
 		navigation = Paths.new()
 	rng.seed = 952438
+	# Reproducible tests; normal sessions start with a new lane shuffle.
+	if DisplayServer.get_name() == "headless":
+		route_rng.seed = 1020
+	else:
+		route_rng.randomize()
+	route_shift = Vector3i(route_rng.randi_range(0,143),route_rng.randi_range(0,207),route_rng.randi_range(0,103))
 	visible_slots.resize(VARIANTS*3)
 	batch_bounds.resize(VARIANTS*3)
 	shared_material = material()
