@@ -21,6 +21,8 @@ static func material() -> ShaderMaterial:
 	mat.set_shader_parameter("walk",load("res://assets/peatones/walk.res"))
 	return mat
 
+var lod_distances := Vector3(NEAR_LOD_M, MID_LOD_M, DISTANT_DRAW_M)
+var shared_material: ShaderMaterial
 var player: Node3D
 var rng := RandomNumberGenerator.new()
 var batches: Array[MultiMesh] = []
@@ -34,7 +36,7 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 	player = target
 	rng.seed = 952438
 	visible_slots.resize(VARIANTS*3)
-	var mat := material()
+	shared_material = material()
 	for batch in range(VARIANTS*3):
 		var style := batch%VARIANTS
 		var level := int(batch/VARIANTS)
@@ -49,7 +51,7 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 		mm.visible_instance_count = 0
 		var mesh := MultiMeshInstance3D.new()
 		mesh.name = "Pedestrians_%02d_%s" % [style,["near","mid","far"][level]]
-		mesh.material_override = mat
+		mesh.material_override = shared_material
 		mesh.multimesh = mm
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if level>0 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		# Shared generous bounds guarantee moving NPCs remain inside their batch AABB.
@@ -179,9 +181,9 @@ func _physics_process(delta: float) -> void:
 		var yaw: float = (PI if npc.sign > 0 else 0.0) if npc.along_z else (-PI/2 if npc.sign > 0 else PI/2)
 		npc.yaw = lerp_angle(npc.yaw,yaw,minf(1.0,delta*5.0))
 		var distance_squared := here.distance_squared_to(target)
-		if distance_squared <= DISTANT_DRAW_M*DISTANT_DRAW_M:
-			var near_limit := NEAR_LOD_M + (LOD_HYSTERESIS_M if npc.lod==0 else -LOD_HYSTERESIS_M)
-			var mid_limit := MID_LOD_M + (LOD_HYSTERESIS_M if npc.lod<2 else -LOD_HYSTERESIS_M)
+		if distance_squared <= lod_distances.z*lod_distances.z:
+			var near_limit := lod_distances.x + (LOD_HYSTERESIS_M if npc.lod==0 else -LOD_HYSTERESIS_M)
+			var mid_limit := lod_distances.y + (LOD_HYSTERESIS_M if npc.lod<2 else -LOD_HYSTERESIS_M)
 			npc.lod = 0 if distance_squared<near_limit*near_limit else (1 if distance_squared<mid_limit*mid_limit else 2)
 			_push_visible(npc,here,npc.lod)
 	for style in range(VARIANTS*3):

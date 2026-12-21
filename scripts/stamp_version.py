@@ -29,7 +29,9 @@ def version():
                         "HEAD", "--", WORKFLOW).splitlines()
     if not introductions:
         return "0.1-dev"
-    return format_version(int(git("rev-list", "--count", f"{introductions[-1]}..HEAD")))
+    # Documentation-only pushes that skip CI do not publish a game version.
+    return format_version(int(git("rev-list", "--count", "--invert-grep", "--fixed-strings",
+                                  "--grep=[skip ci]", f"{introductions[-1]}..HEAD")))
 
 
 def author():

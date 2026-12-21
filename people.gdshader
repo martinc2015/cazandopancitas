@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+uniform float mip_bias = 0.0;
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform highp sampler2D walk : filter_nearest, repeat_disable;
 varying vec3 surface_pos;
@@ -28,7 +29,7 @@ void vertex(){
 	NORMAL=normalize(mat3(m)*NORMAL)*vec3(-1,1,-1);
 }
 void fragment(){
-	vec4 tex=texture(atlas,UV);
+	vec4 tex=texture(atlas,UV,mip_bias);
 	if(tex.a < (fabric>4.5?.29:.43)) discard;
 
 	vec3 p=surface_pos;

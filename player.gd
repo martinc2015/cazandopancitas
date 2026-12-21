@@ -4,6 +4,7 @@ var head: Node3D
 var camera: Camera3D
 var pitch := -0.015
 var bob := 0.0
+var options_open := false
 var locked := false
 var wants_control := false
 var web_lock_wait := 0.0
@@ -78,6 +79,8 @@ func _on_focus_exited() -> void:
 		_apply_mouse_capture(false)
 
 func _input(event: InputEvent) -> void:
+	if options_open:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		set_locked(false)

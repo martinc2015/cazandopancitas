@@ -1,0 +1,58 @@
+extends RefCounted
+
+const LABELS := ["Bajo", "Medio", "Alto"]
+enum Field { ATLAS, SHADOW_RANGE, CASCADES, AMBIENT, LAMP_RANGE, MSAA, MIP_BIAS, LOD }
+# Shadow atlas, range, cascades, ambient energy, lamp range, MSAA, mip bias,
+# and pedestrian distances in metres (near, medium, draw limit).
+const WINDOWS := [
+	[1024, 42, 0, 0.52, 0, Viewport.MSAA_DISABLED, 0.65, Vector3(6, 18, 48)],
+	[2048, 81, 1, 0.46, 42, Viewport.MSAA_2X, 0.0, Vector3(7.5, 23, 56)],
+	[4096, 104, 2, 0.48, 76, Viewport.MSAA_4X, -0.35, Vector3(12, 34, 74)],
+]
+const WEB := [
+	[0, 0, 0, 0.54, 0, Viewport.MSAA_DISABLED, 1.1, Vector3(4, 13, 39)],
+	[1024, 45, 0, 0.49, 24, Viewport.MSAA_2X, 0.4, Vector3(6, 18, 49)],
+	[2048, 68, 1, 0.46, 38, Viewport.MSAA_4X, 0.0, Vector3(8, 24, 56)],
+]
+
+var config_path := "user://graphics.cfg"
+var level := 1
+var web := OS.has_feature("web")
+var section := "web" if web else "windows"
+
+func read_level() -> int:
+	var config := ConfigFile.new()
+	if config.load(config_path) == OK:
+		var value = config.get_value(section, "quality", 1)
+		if typeof(value) == TYPE_INT and value >= 0 and value < LABELS.size():
+			return value
+	return 1
+
+func save_level() -> Error:
+	var config := ConfigFile.new()
+	config.load(config_path)
+	config.set_value(section, "quality", level)
+	return config.save(config_path)
+
+func apply(city, quality: int) -> void:
+	level = clampi(quality, 0, LABELS.size()-1)
+	var settings: Array = (WEB if web else WINDOWS)[level]
+	var viewport: Viewport = city.get_viewport()
+	viewport.msaa_3d = settings[Field.MSAA]
+	var advanced := not web and RenderingServer.get_current_rendering_method() == "forward_plus"
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if advanced and level == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
+	city.environment.ssao_enabled = advanced and level == 2
+	city.environment.ambient_light_energy = settings[Field.AMBIENT]
+	for lamp in city.lamps:
+		lamp.visible = settings[Field.LAMP_RANGE] > 0
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = settings[Field.LAMP_RANGE]
+		lamp.distance_fade_length = 6.0
+	city.sun.shadow_enabled = settings[Field.ATLAS] > 0
+	if city.sun.shadow_enabled:
+		RenderingServer.directional_shadow_atlas_set_size(settings[Field.ATLAS], false)
+		city.sun.directional_shadow_max_distance = settings[Field.SHADOW_RANGE]
+		city.sun.directional_shadow_mode = settings[Field.CASCADES]
+	var crowd = city.get_node("Peatones")
+	crowd.lod_distances = settings[Field.LOD]
+	crowd.shared_material.set_shader_parameter("mip_bias", settings[Field.MIP_BIAS])

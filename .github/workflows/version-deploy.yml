@@ -65,6 +65,7 @@ jobs:
           }
           run_checked import --editor --import --quit
           run_checked smoke --script res://tests/smoke.gd
+          run_checked graphics --script res://tests/graphics.gd
           run_checked skins --script res://tests/skins_gallery.gd
           mkdir -p "$RUNNER_TEMP/cazando-pages"
           mkdir -p "$RUNNER_TEMP/windows"

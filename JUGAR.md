@@ -12,9 +12,15 @@ Ejecutá `JugarCazando.cmd` en Windows o importá `project.godot` en Godot 4.4 o
 - Shift: correr.
 - Esc: cerrar el juego.
 
+## Opciones gráficas
+
+F2 abre las opciones y libera el ratón. Elegí Bajo, Medio o Alto con un clic o con las teclas 1, 2 y 3. F2, Esc o el botón para volver cierran las opciones. Los cambios se aplican al instante y cada plataforma guarda su preferencia. El valor inicial es Medio. En el navegador la persistencia requiere almacenamiento local.
+
+Windows usa Forward+ con respaldo de compatibilidad. Alto habilita oclusión ambiental en Forward+. El navegador usa WebGL 2.0 y límites propios de iluminación, sombras, antialiasing, filtrado de texturas y distancias de detalle. El objetivo es 120 FPS a 1080p en equipos compatibles. La sincronización de pantalla y el navegador pueden limitar la frecuencia.
+
 ## Materiales y rendimiento
 
-Ciudad y carteles generados por código. Peatones derivados de MakeHuman (CC0), con tres niveles de detalle. Las referencias de `imagenes/` no se usan como texturas. Renderizador Compatibility, lotes MultiMesh por zona y sombras limitadas a los 81 m más próximos. Las colisiones son simples. El movimiento sigue la dirección de las teclas y el ratón: podés atravesar a los peatones sin frenarte. Los edificios y límites de la ciudad siguen siendo sólidos.
+Ciudad y carteles generados por código. Peatones derivados de MakeHuman (CC0), con tres niveles de detalle. Las referencias de `imagenes/` no se usan como texturas. Lotes MultiMesh por zona y alcance de sombras según el perfil. Las colisiones son simples. El movimiento sigue la dirección de las teclas y el ratón: podés atravesar a los peatones sin frenarte. Los edificios y límites de la ciudad siguen siendo sólidos.
 
 Para verificar importación y movimiento sin abrir una ventana:
 

@@ -1,5 +1,10 @@
 extends Node3D
 
+const Graphics := preload("res://graphics.gd")
+var graphics := Graphics.new()
+var sun: DirectionalLight3D
+var environment: Environment
+var lamps: Array[OmniLight3D] = []
 const Player := preload("res://player.gd")
 const Splash := preload("res://splash.gd")
 const Surface := preload("res://surface.gdshader")
@@ -50,6 +55,7 @@ func _ready() -> void:
 			await people.setup(player)
 		else:
 			people.setup(player)
+	graphics.apply(self, graphics.read_level())
 	var hud := Splash.new()
 	add_child(hud)
 	player.state_changed.connect(hud.update_state)
@@ -163,9 +169,10 @@ func build_atmosphere() -> void:
 	e.adjustment_enabled = true
 	e.adjustment_contrast = 1.07
 	e.adjustment_saturation = 0.91
+	environment = e
 	world_env.environment = e
 	add_child(world_env)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-27, -58, 0)
 	sun.light_color = Color("#ffd9ac")
 	sun.light_energy = 1.16
@@ -225,6 +232,7 @@ func set_corner(p: Vector3) -> void:
 		glow.light_color = Color("#ffcf9d")
 		glow.light_energy = 1.1
 		glow.omni_range = 13.0
+		lamps.append(glow)
 		add_child(glow)
 
 func build_blocks() -> void:
