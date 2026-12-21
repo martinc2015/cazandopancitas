@@ -34,8 +34,15 @@ func run() -> void:
 	var near := 0
 	var hub := 0
 	var packed := 0
+	var on_screen := 0
+	var in_range := 0
+	var camera := player.get_viewport().get_camera_3d()
 	for npc in people.walkers:
 		var pos := Vector2(npc.fixed, npc.at) if npc.along_z else Vector2(npc.at, npc.fixed)
+		if pos.distance_to(Vector2(player.position.x, player.position.z)) <= people.lod_distances.z:
+			in_range += 1
+			if npc.lod == 0 or camera.is_position_in_frustum(Vector3(pos.x,1.1,pos.y)):
+				on_screen += 1
 		counts[npc.region] = counts.get(npc.region,0)+1
 		if pos.distance_to(Vector2(player.position.x,player.position.z)) < 32.0:
 			near += 1
@@ -46,7 +53,7 @@ func run() -> void:
 	print("Densidad: salida (32 m) %d | cruce central %d | enviados a render %d" % [near,hub,packed])
 	check(counts == {"centro":144,"laterales":208,"perimetro":104,"mercado":40,"cruces":32}, "El flujo cubre todas las zonas")
 	check(near >= 55 and hub >= 30, "Gente en torno a la salida y en el cruce")
-	check(packed >= near and packed < (380 if people.lod_distances.z > 56.0 else 320), "El lote visible descarta peatones distantes")
+	check(on_screen > 0 and packed >= on_screen and packed < in_range, "El lote visible descarta peatones distantes")
 	var start_at: float = people.walkers[0].at
 	await step(16)
 	check(absf(people.walkers[0].at - start_at) > 0.1, "La gente realmente se mueve")

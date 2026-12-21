@@ -1,6 +1,7 @@
 extends Node3D
 ## Shared glTF meshes and GPU skinning. See ARTE_PEATONES.md.
-const CITY_LIMIT := 100.0
+# Includes the full stride, arm swing, head and the largest body scale.
+const BODY_BOUNDS := AABB(Vector3(-1.1, -0.25, -1.1), Vector3(2.2, 2.65, 2.2))
 const WALK_OFFSET := 7.70
 const DISTANT_DRAW_M := 56.0
 const PEDESTRIAN_COUNT := 528
@@ -28,6 +29,11 @@ var rng := RandomNumberGenerator.new()
 var batches: Array[MultiMesh] = []
 var walkers: Array[Dictionary] = []
 var visible_slots := PackedInt32Array()
+var batch_bounds: Array[AABB] = []
+var in_range: Array[Dictionary] = []
+var dirty := false
+var previous_view := Transform3D()
+var previous_projection := Projection()
 
 
 func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
@@ -36,6 +42,7 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 	player = target
 	rng.seed = 952438
 	visible_slots.resize(VARIANTS*3)
+	batch_bounds.resize(VARIANTS*3)
 	shared_material = material()
 	for batch in range(VARIANTS*3):
 		var style := batch%VARIANTS
@@ -54,9 +61,6 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 		mesh.material_override = shared_material
 		mesh.multimesh = mm
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if level>0 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		# Shared generous bounds guarantee moving NPCs remain inside their batch AABB.
-		mm.custom_aabb = AABB(Vector3(-CITY_LIMIT-8, -0.5, -CITY_LIMIT-8),
-			Vector3(2*CITY_LIMIT+16, 4, 2*CITY_LIMIT+16))
 		add_child(mesh)
 		batches.append(mm)
 	for i in count:
@@ -160,7 +164,8 @@ func route_at(i: int) -> Dictionary:
 func _physics_process(delta: float) -> void:
 	if walkers.is_empty() or not is_instance_valid(player):
 		return
-	visible_slots.fill(0)
+	in_range.clear()
+	dirty = true
 	var target := Vector2(player.global_position.x, player.global_position.z)
 	for npc in walkers:
 		var next_at: float = npc.at + delta * npc.speed * npc.sign
@@ -185,10 +190,46 @@ func _physics_process(delta: float) -> void:
 			var near_limit := lod_distances.x + (LOD_HYSTERESIS_M if npc.lod==0 else -LOD_HYSTERESIS_M)
 			var mid_limit := lod_distances.y + (LOD_HYSTERESIS_M if npc.lod<2 else -LOD_HYSTERESIS_M)
 			npc.lod = 0 if distance_squared<near_limit*near_limit else (1 if distance_squared<mid_limit*mid_limit else 2)
-			_push_visible(npc,here,npc.lod)
+			npc.render_pos = here
+			in_range.append(npc)
+
+# Update once per rendered frame even when several physics steps are needed.
+# Recheck after a mouse turn between ticks, so newly exposed people never pop in.
+func _process(_delta: float) -> void:
+	if walkers.is_empty():
+		return
+	var camera := get_viewport().get_camera_3d()
+	var planes: Array[Plane] = []
+	if camera:
+		var view := camera.get_camera_transform()
+		var projection := camera.get_camera_projection()
+		if not dirty and view == previous_view and projection == previous_projection:
+			return
+		previous_view = view
+		previous_projection = projection
+		planes = camera.get_frustum()
+	dirty = false
+	visible_slots.fill(0)
+	for npc in in_range:
+		var here: Vector2 = npc.render_pos
+		# Near meshes can cast visible shadows even outside the view.
+		if npc.lod != 0 and not planes.is_empty():
+			var center := Vector3(here.x, GROUND+1.05, here.y)
+			if _outside_view(center, planes):
+				continue
+		_push_visible(npc, here, npc.lod)
 	for style in range(VARIANTS*3):
+		if visible_slots[style] > 0:
+			batches[style].custom_aabb = batch_bounds[style]
 		if batches[style].visible_instance_count != visible_slots[style]:
 			batches[style].visible_instance_count = visible_slots[style]
+
+func _outside_view(center: Vector3, planes: Array[Plane]) -> bool:
+	# Sphere enclosing BODY_BOUNDS, including the animated vertices.
+	for plane in planes:
+		if plane.distance_to(center) > 2.1:
+			return true
+	return false
 
 # Pack only nearby pedestrians into the shared meshes. Off-range walkers still
 # advance on their routes, but don't submit even hidden or degenerate triangles.
@@ -196,6 +237,9 @@ func _push_visible(npc: Dictionary, here: Vector2, level: int) -> void:
 	var style: int = npc.type + VARIANTS*level
 	var slot := visible_slots[style]
 	visible_slots[style] += 1
+	var bounds := BODY_BOUNDS
+	bounds.position += Vector3(here.x,GROUND,here.y)
+	batch_bounds[style] = bounds if slot == 0 else batch_bounds[style].merge(bounds)
 	var rot := Basis(Vector3.UP,npc.yaw).scaled_local(Vector3(npc.wide,npc.tall,npc.wide))
 	batches[style].set_instance_custom_data(slot,npc.gait)
 	batches[style].set_instance_transform(slot,Transform3D(rot,Vector3(here.x,GROUND,here.y)))
