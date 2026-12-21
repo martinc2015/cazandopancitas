@@ -8,9 +8,6 @@ const DISTANT_DRAW_M := 76.0
 const PEDESTRIAN_COUNT := 352
 const GROUND := 0.16
 const VARIANTS := 12
-const BODY_RADIUS := 0.31
-const PLAYER_CLEARANCE := 0.69
-const BODY_SYNC_M := 5.0
 const SKINS := ["#f2bc97", "#bc7952", "#85503a", "#d7a279", "#d9ac87", "#603e34"]
 const HAIRS := ["#2a211f", "#221a1e", "#734a36", "#c5a373", "#3e393d", "#16191b"]
 const TOPS := ["#647c77", "#ce573a", "#3b748d", "#e2c59a", "#242d40", "#896b83",
@@ -31,7 +28,7 @@ void vertex(){
 	float cycle=TIME*(3.8+INSTANCE_CUSTOM.g*2.4)+INSTANCE_CUSTOM.r*6.283185;
 	float side=(UV2.x==1.0 || UV2.x==3.0)?1.0:-1.0;
 	float swing=sin(cycle)*side;
-	float amp=(0.72+INSTANCE_CUSTOM.b*0.28)*INSTANCE_CUSTOM.a;
+	float amp=0.72+INSTANCE_CUSTOM.b*0.28;
 	if(UV2.x==1.0 || UV2.x==2.0){
 		if(VERTEX.y<0.54){ hinge(VERTEX,NORMAL,0.54,-max(0.0,-swing)*0.60*amp); }
 		hinge(VERTEX,NORMAL,0.94,swing*0.38*amp);
@@ -39,7 +36,7 @@ void vertex(){
 		if(VERTEX.y<1.02){ hinge(VERTEX,NORMAL,1.02,0.13+max(0.0,swing)*0.12); }
 		hinge(VERTEX,NORMAL,1.40,-swing*0.30*amp);
 	}
-	VERTEX.y += (0.012+0.012*abs(cos(cycle*2.0+0.4)))*INSTANCE_CUSTOM.a;
+	VERTEX.y += 0.012+0.012*abs(cos(cycle*2.0+0.4));
 	cloth=COLOR;
 }
 void fragment(){
@@ -48,25 +45,16 @@ void fragment(){
 	SPECULAR=0.29;
 }
 """
-var player: CharacterBody3D
-var shared_body_shape: CapsuleShape3D
-var side_preference := 1.0
-var passing_id := -1
+var player: Node3D
 var rng := RandomNumberGenerator.new()
 var batches: Array[MultiMesh] = []
 var walkers: Array[Dictionary] = []
-var nearby: Array[Dictionary] = []
 var visible_slots := PackedInt32Array()
 
-func setup(target: CharacterBody3D, count: int = PEDESTRIAN_COUNT) -> void:
+func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 	if not walkers.is_empty():
 		return
 	player = target
-	player.crowd = self
-	process_physics_priority = -1
-	shared_body_shape = CapsuleShape3D.new()
-	shared_body_shape.radius = BODY_RADIUS
-	shared_body_shape.height = 1.55
 	rng.seed = 952438
 	visible_slots.resize(VARIANTS)
 	var shader := Shader.new()
@@ -94,10 +82,9 @@ func setup(target: CharacterBody3D, count: int = PEDESTRIAN_COUNT) -> void:
 		var type := i % VARIANTS
 		var sign_move: float = route.sign
 		var yaw := (PI if sign_move > 0 else 0.0) if route.along_z else (-PI/2 if sign_move > 0 else PI/2)
-		route.merge({"type":type,"id":i,"yaw":yaw,"stopped":false,"lane_shift":false,
+		route.merge({"type":type,"yaw":yaw,"lane_shift":false,
 			"tall":rng.randf_range(0.88,1.12),"wide":rng.randf_range(0.88,1.13)},true)
 		route.gait = Color(rng.randf(),route.speed/1.75,rng.randf(),1.0)
-		route.body = make_body()
 		walkers.append(route)
 
 # Draw from independent paired lanes, with longitudinal spacing inside a lane
@@ -182,69 +169,12 @@ func route_at(i: int) -> Dictionary:
 	return {"along_z":along_z,"at":at,"fixed":fixed_at,"lane":lane_width,"lane_base":base,
 		"lo":lo,"hi":hi,"speed":pace,"sign":sign_move,"region":region}
 
-func make_body() -> StaticBody3D:
-	var body := StaticBody3D.new()
-	body.collision_layer = 0
-	body.collision_mask = 0
-	var collision := CollisionShape3D.new()
-	collision.shape = shared_body_shape
-	collision.position.y = 0.82
-	body.add_child(collision)
-	add_child(body)
-	return body
-
-func center(npc: Dictionary, path_at: float) -> Vector2:
-	return Vector2(npc.fixed, path_at) if npc.along_z else Vector2(path_at, npc.fixed)
-
-# Preserve the player's forward intent. Only bend it around a nearby person
-# in the intended path, choosing the open side when a facade blocks the other.
-func steer_player(desired: Vector3, speed: float) -> Vector3:
-	var toward := Vector2(desired.x, desired.z).normalized()
-	var right := Vector2(-toward.y, toward.x)
-	var origin := Vector2(player.global_position.x, player.global_position.z)
-	var look := 1.34 + speed * 0.12
-	var nearest := {}
-	var nearest_cost := INF
-	var forward := 0.0
-	var beside := 0.0
-	for npc in nearby:
-		var offset := center(npc, npc.at) - origin
-		var longitudinal := toward.dot(offset)
-		var lateral := right.dot(offset)
-		if longitudinal < -0.06 or longitudinal >= look or absf(lateral) >= PLAYER_CLEARANCE + 0.09:
-			continue
-		var cost := longitudinal + absf(lateral) * 0.75
-		if cost < nearest_cost:
-			nearest_cost = cost
-			nearest = npc
-			forward = longitudinal
-			beside = lateral
-	if nearest.is_empty():
-		passing_id = -1
-		return desired
-	if passing_id != nearest.id:
-		passing_id = nearest.id
-		side_preference = -1.0 if beside > 0.10 else 1.0
-	var across := Vector3(right.x, 0, right.y)
-	var preferred := across * side_preference
-	if player.test_move(player.global_transform, preferred * 0.72):
-		if not player.test_move(player.global_transform, -preferred * 0.72):
-			side_preference = -side_preference
-		else:
-			return desired
-	var urgency := clampf((look-forward)/maxf(look-0.54,0.2),0.0,1.0)
-	var lateral_gain := (0.45 + urgency*1.63) * clampf(1.0-absf(beside)*0.6,0.48,1.0)
-	var steered := toward + right*side_preference*lateral_gain
-	return Vector3(steered.x,0.0,steered.y).normalized()*desired.length()
-
 func _physics_process(delta: float) -> void:
 	if walkers.is_empty() or not is_instance_valid(player):
 		return
-	nearby.clear()
 	visible_slots.fill(0)
 	var target := Vector2(player.global_position.x, player.global_position.z)
 	for npc in walkers:
-		var here := center(npc,npc.at)
 		var next_at: float = npc.at + delta * npc.speed * npc.sign
 		if next_at > npc.hi or next_at < npc.lo:
 			npc.sign = -npc.sign
@@ -256,27 +186,13 @@ func _physics_process(delta: float) -> void:
 			next_fixed = move_toward(npc.fixed,lane_goal,delta*1.12)
 			if is_equal_approx(next_fixed,lane_goal):
 				npc.lane_shift = false
-		var next := Vector2(next_fixed,next_at) if npc.along_z else Vector2(next_at,next_fixed)
-		var prior_distance := here.distance_squared_to(target)
-		var next_distance := next.distance_squared_to(target)
-		# Stop before walking into a stationary player; render and physics share the position.
-		npc.stopped = next_distance < PLAYER_CLEARANCE*PLAYER_CLEARANCE and next_distance < prior_distance
-		if not npc.stopped:
-			npc.at = next_at
-			npc.fixed = next_fixed
-			here = next
+		# Pedestrians are visual inhabitants. They neither impede nor steer the player.
+		npc.at = next_at
+		npc.fixed = next_fixed
+		var here := Vector2(next_fixed,next_at) if npc.along_z else Vector2(next_at,next_fixed)
 		var yaw: float = (PI if npc.sign > 0 else 0.0) if npc.along_z else (-PI/2 if npc.sign > 0 else PI/2)
 		npc.yaw = lerp_angle(npc.yaw,yaw,minf(1.0,delta*5.0))
-		var distance := here.distance_squared_to(target)
-		var body: StaticBody3D = npc.body
-		if distance <= BODY_SYNC_M*BODY_SYNC_M:
-			nearby.append(npc)
-			body.position = Vector3(here.x,GROUND,here.y)
-			if body.collision_layer != 2:
-				body.collision_layer = 2
-		elif body.collision_layer != 0:
-			body.collision_layer = 0
-		if distance <= DISTANT_DRAW_M*DISTANT_DRAW_M:
+		if here.distance_squared_to(target) <= DISTANT_DRAW_M*DISTANT_DRAW_M:
 			_push_visible(npc,here)
 	for style in VARIANTS:
 		if batches[style].visible_instance_count != visible_slots[style]:
@@ -289,9 +205,7 @@ func _push_visible(npc: Dictionary, here: Vector2) -> void:
 	var slot := visible_slots[style]
 	visible_slots[style] += 1
 	var rot := Basis(Vector3.UP,npc.yaw).scaled_local(Vector3(npc.wide,npc.tall,npc.wide))
-	var gait: Color = npc.gait
-	gait.a = 0.0 if npc.stopped else 1.0
-	batches[style].set_instance_custom_data(slot,gait)
+	batches[style].set_instance_custom_data(slot,npc.gait)
 	batches[style].set_instance_transform(slot,Transform3D(rot,Vector3(here.x,GROUND,here.y)))
 
 # Loft surfaces use elliptical hand-authored profiles for human silhouettes. Each

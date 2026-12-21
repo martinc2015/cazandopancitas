@@ -5,12 +5,10 @@ var camera: Camera3D
 var pitch := -0.015
 var bob := 0.0
 var locked := false
-var crowd: Node3D
 signal state_changed(locked: bool)
 
 func _ready() -> void:
 	floor_snap_length = 0.25
-	collision_mask |= 2
 	var body := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.36
@@ -62,8 +60,6 @@ func _physics_process(delta: float) -> void:
 		).limit_length(1.0)
 	var desired := transform.basis * Vector3(axis.x, 0.0, axis.y)
 	var speed := 6.4 if Input.is_physical_key_pressed(KEY_SHIFT) else 4.1
-	if is_instance_valid(crowd) and not desired.is_zero_approx():
-		desired = crowd.steer_player(desired, speed)
 	velocity.x = move_toward(velocity.x, desired.x * speed, delta * 20.0)
 	velocity.z = move_toward(velocity.z, desired.z * speed, delta * 20.0)
 	move_and_slide()

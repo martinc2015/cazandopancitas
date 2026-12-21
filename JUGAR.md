@@ -14,7 +14,7 @@ Ejecutá `JugarCazando.cmd` en Windows o importá `project.godot` en Godot 4.4 o
 
 ## Materiales y rendimiento
 
-Geometría, carteles y peatones originales generados por código. Las referencias de `imagenes/` no se usan como texturas. Renderizador Compatibility, lotes MultiMesh por zona y sombras limitadas a los 81 m más próximos. Las colisiones son simples. El jugador se desvía para pasar al costado; si no hay lugar, no atraviesa a los peatones.
+Geometría, carteles y peatones originales generados por código. Las referencias de `imagenes/` no se usan como texturas. Renderizador Compatibility, lotes MultiMesh por zona y sombras limitadas a los 81 m más próximos. Las colisiones son simples. El movimiento sigue la dirección de las teclas y el ratón: podés atravesar a los peatones sin frenarte. Los edificios y límites de la ciudad siguen siendo sólidos.
 
 Para verificar importación y movimiento sin abrir una ventana:
 
