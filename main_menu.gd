@@ -1,6 +1,6 @@
 extends Control
 
-const COVER := preload("res://assets/portada/portada1.png")
+const COVER := preload("res://assets/portada/portada2.png")
 
 const Options := preload("res://graphics_options.gd")
 var graphics := preload("res://graphics.gd").new()

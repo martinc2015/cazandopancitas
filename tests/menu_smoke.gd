@@ -23,7 +23,7 @@ func run() -> void:
 		var play: Button = menu.get_node("Jugar")
 		var picture: TextureRect = menu.get_node("ImagenPortada")
 		var footer: Label = menu.get_node("DatosVersion")
-		check(picture.texture == preload("res://assets/portada/portada1.png"), "No se cargó portada1")
+		check(picture.texture == preload("res://assets/portada/portada2.png"), "No se cargó portada2")
 		check(picture.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, "La portada no conserva proporción")
 		check(not footer.text.is_empty(), "Falta el pie de versión")
 		check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Cursor capturado antes de Jugar")
