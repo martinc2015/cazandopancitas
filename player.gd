@@ -6,6 +6,7 @@ var pitch := -0.015
 var bob := 0.0
 var locked := false
 var wants_control := false
+var web_lock_wait := 0.0
 var window_mouse := OS.get_name() == "Windows" and DisplayServer.get_name() != "headless"
 var mouse_anchor := Vector2.ZERO
 signal state_changed(locked: bool)
@@ -34,6 +35,15 @@ func _ready() -> void:
 
 func set_locked(value: bool) -> void:
 	wants_control = value
+	if OS.has_feature("web"):
+		if value:
+			# A browser grants pointer lock asynchronously after this trusted click.
+			web_lock_wait = 1.0
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		else:
+			web_lock_wait = 0.0
+			_apply_mouse_capture(false)
+		return
 	_apply_mouse_capture(value and (DisplayServer.get_name() == "headless" or get_window().has_focus()))
 
 func _apply_mouse_capture(value: bool) -> void:
@@ -45,6 +55,9 @@ func _apply_mouse_capture(value: bool) -> void:
 			_center_window_mouse()
 		else:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if value else Input.MOUSE_MODE_VISIBLE
+	_set_locked_state(value)
+
+func _set_locked_state(value: bool) -> void:
 	if locked != value:
 		locked = value
 		state_changed.emit(value)
@@ -68,7 +81,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		set_locked(false)
-		get_tree().quit()
+		if not OS.has_feature("web"):
+			get_tree().quit()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not locked:
 		set_locked(true)
 	elif event is InputEventMouseMotion and locked:
@@ -94,9 +108,17 @@ func _look_with_mouse(event: InputEventMouseMotion) -> void:
 	head.rotation.x = pitch
 
 func _physics_process(delta: float) -> void:
-	# Browser Escape may be handled by pointer lock rather than sent to the game.
-	if OS.has_feature("web") and locked and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		set_locked(false)
+	if OS.has_feature("web"):
+		# Use the browser's observed state, not the frame when capture was requested.
+		var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		if web_lock_wait > 0.0:
+			if captured:
+				web_lock_wait = 0.0
+				_set_locked_state(true)
+			else:
+				web_lock_wait = maxf(0.0, web_lock_wait - delta)
+		elif locked and not captured:
+			set_locked(false)
 	if not is_on_floor():
 		velocity.y -= 16.0 * delta
 	var axis := Vector2.ZERO

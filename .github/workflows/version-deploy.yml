@@ -1,4 +1,4 @@
-name: Generar versión de Cazando Pancitas
+name: Versionar y publicar Cazando Pancitas
 
 on:
   push:
@@ -8,22 +8,88 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cazando-pages
+  cancel-in-progress: false
+
 jobs:
-  metadata:
+  build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Generar los datos del commit para Godot
+      - name: Instalar Godot 4.7.2
+        env:
+          GODOT_VERSION: 4.7.2
+          GODOT_LINUX_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+        run: |
+          set -eu
+          version="${GODOT_VERSION}-stable"
+          name="Godot_v${version}_linux.x86_64"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/godotengine/godot-builds/releases/download/$version/$name.zip" -o "$name.zip"
+          printf '%s  %s\n' "$GODOT_LINUX_SHA256" "$name.zip" | sha256sum -c
+          unzip -q "$name.zip"
+          ln -s "$RUNNER_TEMP/$name" "$RUNNER_TEMP/godot"
+          "$RUNNER_TEMP/godot" --version | grep -F "${GODOT_VERSION}.stable."
+          curl -fsSL --retry 3 "https://github.com/godotengine/godot-builds/releases/download/$version/Godot_v${version}_export_templates.tpz" -o godot-templates.tpz
+          unzip -tq godot-templates.tpz >/dev/null
+          export_dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$export_dir"
+          unzip -j -q godot-templates.tpz 'templates/web_nothreads_release.zip' -d "$export_dir"
+      - name: Generar datos del commit para Godot
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           CAZANDO_COMMIT_LOGIN="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.author.login // empty' || true)" \
             python3 scripts/stamp_version.py
+      - name: Probar y exportar Web
+        run: |
+          set -eu
+          godot="$RUNNER_TEMP/godot"
+          run_checked() {
+            log="$RUNNER_TEMP/godot-$1.log"
+            shift
+            if ! "$godot" --headless --audio-driver Dummy --path "$GITHUB_WORKSPACE" "$@" >"$log" 2>&1; then
+              cat "$log"
+              exit 1
+            fi
+            cat "$log"
+            if grep -E '^(SCRIPT ERROR|ERROR):' "$log"; then
+              exit 1
+            fi
+          }
+          run_checked import --editor --import --quit
+          run_checked smoke --script res://tests/smoke.gd
+          mkdir -p "$RUNNER_TEMP/cazando-pages"
+          run_checked export --export-release Web "$RUNNER_TEMP/cazando-pages/index.html"
+          for extension in html js wasm pck; do
+            test -s "$RUNNER_TEMP/cazando-pages/index.$extension"
+          done
+          : > "$RUNNER_TEMP/cazando-pages/.nojekyll"
       - uses: actions/upload-artifact@v4
         with:
           name: cazando-version-${{ github.sha }}
           path: build_info.json
           if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/cazando-pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
