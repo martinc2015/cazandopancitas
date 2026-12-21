@@ -65,6 +65,7 @@ jobs:
           }
           run_checked import --editor --import --quit
           run_checked smoke --script res://tests/smoke.gd
+          run_checked skins --script res://tests/skins_gallery.gd
           mkdir -p "$RUNNER_TEMP/cazando-pages"
           run_checked export --export-release Web "$RUNNER_TEMP/cazando-pages/index.html"
           for extension in html js wasm pck; do

@@ -8,15 +8,26 @@ const DISTANT_DRAW_M := 56.0
 const PEDESTRIAN_COUNT := 528
 const GROUND := 0.16
 const VARIANTS := 12
-const SKINS := ["#f2bc97", "#bc7952", "#85503a", "#d7a279", "#d9ac87", "#603e34"]
-const HAIRS := ["#2a211f", "#221a1e", "#734a36", "#c5a373", "#3e393d", "#16191b"]
-const TOPS := ["#647c77", "#ce573a", "#3b748d", "#e2c59a", "#242d40", "#896b83",
-	"#c49b4d", "#576452", "#cfcbd1", "#496596", "#9a504e", "#7f7f6e"]
-const PANTS := ["#303c49", "#4d505c", "#596054", "#26333e", "#725b50", "#3f4754"]
+const LOOKS := [
+	["tank",   "#eab18b", "#3d2822", "#a99bd6", "#43658c", Vector3(.192,.126,.192), "bun"],
+	["polo",   "#d7a17b", "#32231d", "#28616b", "#a58d66", Vector3(.224,.160,.192), "short"],
+	["crop",   "#f0c199", "#a87b44", "#e4dedc", "#5781a1", Vector3(.185,.129,.186), "waves"],
+	["hoodie", "#d29b78", "#4b3025", "#666976", "#355675", Vector3(.239,.177,.199), "short"],
+	["sport",  "#a66747", "#28201d", "#297e74", "#656956", Vector3(.213,.140,.200), "braid"],
+	["office", "#d8ae88", "#201c19", "#3c4d75", "#32353d", Vector3(.218,.152,.183), "short"],
+	["dress",  "#925b43", "#30221e", "#daac42", "#876135", Vector3(.192,.134,.201), "curls"],
+	["shorts", "#cc9875", "#39291e", "#a64a4a", "#414148", Vector3(.233,.162,.189), "cap"],
+	["blouse", "#deb394", "#362724", "#88474d", "#384252", Vector3(.185,.138,.191), "bob"],
+	["jacket", "#905c43", "#26221d", "#b5b1ac", "#35465f", Vector3(.232,.167,.197), "beard"],
+	["denim",  "#d5ae92", "#77757a", "#5380a6", "#344d71", Vector3(.189,.145,.188), "silver"],
+	["office", "#cda98c", "#a2a1a0", "#a3916b", "#53483e", Vector3(.216,.165,.190), "short"],
+]
 const WALK_SHADER := """
 shader_type spatial;
 render_mode cull_back;
 varying vec4 cloth;
+varying vec3 surface_pos;
+varying float fabric;
 vec2 turn(vec2 v, float a) {
 	return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a))) * v;
 }
@@ -25,6 +36,8 @@ void hinge(inout vec3 p, inout vec3 n, float pivot, float angle) {
 	n.yz=turn(n.yz,angle);
 }
 void vertex(){
+	surface_pos=VERTEX;
+	fabric=floor(UV2.y*0.5);
 	float cycle=TIME*(3.8+INSTANCE_CUSTOM.g*2.4)+INSTANCE_CUSTOM.r*6.283185;
 	float side=(UV2.x==1.0 || UV2.x==3.0)?1.0:-1.0;
 	float swing=sin(cycle)*side;
@@ -37,10 +50,23 @@ void vertex(){
 		hinge(VERTEX,NORMAL,1.40,-swing*0.30*amp);
 	}
 	VERTEX.y += 0.012+0.012*abs(cos(cycle*2.0+0.4));
-	cloth=COLOR;
+	cloth=vec4(UV,mod(UV2.y,2.0),1.0);
 }
 void fragment(){
-	ALBEDO=cloth.rgb;
+	vec3 tint=cloth.rgb;
+	float detail=1.0-smoothstep(5.0,14.0,length(VERTEX));
+	if(fabric > 0.5){
+		float weave=sin((surface_pos.x+surface_pos.z)*87.0)*sin(surface_pos.y*103.0);
+		tint*=1.0+0.018*weave*detail;
+	}
+	if(fabric > 1.5){
+		vec2 floral=fract(vec2(atan(surface_pos.x,surface_pos.z)*2.1,surface_pos.y*23.0))-0.5;
+		float spot=1.0-smoothstep(0.13,0.25,length(floral));
+		tint=mix(tint,vec3(0.92,0.83,0.56),spot*0.55*detail);
+	}
+	ALBEDO=tint;
+	// A small ambient floor keeps fabric colors readable in deep street shadows.
+	EMISSION=tint*0.17;
 	ROUGHNESS=0.84;
 	SPECULAR=0.29;
 }
@@ -212,9 +238,10 @@ func _push_visible(npc: Dictionary, here: Vector2) -> void:
 
 # Loft surfaces use elliptical hand-authored profiles for human silhouettes. Each
 # ring is [height, half-width, half-depth, center-x, center-z]; part tags feed gait.
-func _loft(s: SurfaceTool, rings: Array, tint: Color, limb: int, segments: int = 12) -> void:
-	s.set_color(tint)
-	s.set_uv2(Vector2(float(limb),0))
+func _loft(s: SurfaceTool, rings: Array, tint: Color, limb: int, segments: int = 12, fabric: float = 0.0) -> void:
+	# Store color in mesh attributes independently of MultiMesh instance colors on WebGL.
+	s.set_uv(Vector2(tint.r,tint.g))
+	s.set_uv2(Vector2(float(limb),fabric*2.0+tint.b))
 	for j in range(rings.size()-1):
 		for n in segments:
 			var a := _point(rings[j],n,segments)
@@ -244,81 +271,132 @@ func _ellipsoid(s: SurfaceTool, center: Vector3, radii: Vector3, color: Color, l
 		rings.append([center.y+radii.y*sin(a),radii.x*r,radii.z*r,center.x,center.z])
 	_loft(s,rings,color,limb,segments)
 
+func _look(style: int) -> Dictionary:
+	var row: Array = LOOKS[style]
+	return {"garment":row[0], "skin":Color(row[1]), "hair":Color(row[2]),
+		"top":Color(row[3]), "bottom":Color(row[4]), "body":row[5], "haircut":row[6]}
+
 func _person(style: int, mat: Material) -> ArrayMesh:
 	var s := SurfaceTool.new()
 	s.begin(Mesh.PRIMITIVE_TRIANGLES)
 	s.set_material(mat)
-	var skin := Color(SKINS[style % SKINS.size()])
-	var hair := Color(HAIRS[(style*5+1) % HAIRS.size()])
-	var shirt := Color(TOPS[style])
-	var pants := Color(PANTS[(style*3 + int(style/3)) % PANTS.size()])
-	var shoes := Color("#272a2b") if style % 3 == 0 else Color("#b4b0a6") if style % 3 == 1 else Color("#423d3a")
-	var narrow: float = 0.88 if style % 3 == 1 else 1.0 if style % 3 == 0 else 1.08
-	var jacket := style % 4 in [0,2]
-	var short_sleeve := not jacket
-	var torso_dark := shirt.darkened(0.13)
-	# Pants hips, torso, collar; shoulder silhouette differs among builds.
-	_loft(s,[[0.84,.146*narrow,.094,0,0],[0.91,.19*narrow,.121,0,.008],
-		[1.02,.168*narrow,.104,0,.009],[1.065,.151*narrow,.102,0,0]],pants,0)
-	_loft(s,[[.98,.161*narrow,.105,0,0],[1.05,.171*narrow,.107,0,.006],
-		[1.15,.158*narrow,.106,0,.010],[1.31,.198*narrow,.126,0,.003],
-		[1.39,.221*narrow,.098,0,.006],[1.43,.147*narrow,.080,0,.005],
-		[1.455,.078,.064,0,.001]],shirt,0)
-	_loft(s,[[1.442,.081,.065,0,.003],[1.475,.066,.059,0,0]],torso_dark,0)
-	_loft(s,[[1.45,.061,.055,0,0],[1.55,.060,.058,0,-.002]],skin,0)
-	# Hair/head/face, nose and ears. Front faces local -Z.
-	_loft(s,[[1.526,.056,.053,0,-.008],[1.549,.083,.074,0,-.014],
-		[1.59,.091,.084,0,-.015],[1.648,.098,.088,0,-.009],
-		[1.696,.094,.082,0,-.004],[1.735,.075,.066,0,.001],
-		[1.759,.035,.035,0,.003]],skin,0,14)
-	_loft(s,[[1.676,.099,.091,0,.008],[1.72,.103,.099,0,.009],
-		[1.763,.085,.077,0,.009],[1.786,.034,.034,0,.009]],
-		hair,0,14)
+	var look := _look(style)
+	var kind: String = look.garment
+	var skin: Color = look.skin
+	var hair: Color = look.hair
+	var top: Color = look.top
+	var pants: Color = look.bottom
+	var cut: String = look.haircut
+	var frame: Vector3 = look.body # shoulders, waist, hips
+	var shoulders := frame.x
+	var waist := frame.y
+	var hips := frame.z
+	var cropped := kind in ["tank", "crop", "sport"]
+	var dress := kind == "dress"
+	var short_legs := kind in ["sport","crop","shorts","dress"]
+	var long_sleeves := kind in ["hoodie","denim","jacket","blouse","office"]
+	var sleeveless := kind in ["tank","sport","dress"]
+	var bottom_line := 1.02 if cropped else 1.04
+	var shoe := Color("#e5e3d9") if kind in ["tank","crop","sport","hoodie","shorts","jacket"] else Color("#47332a")
+	var material_id := 2.0 if dress else 1.0
+	# Separate body and fitted garment surfaces: no photographic planes or projections.
+	_loft(s, [[.86,hips*.87,.108,0,0],[.94,hips,.121,0,.007],
+		[1.025,hips*.91,.103,0,.007],[1.06,waist+.014,.097,0,.005]],pants,0,12,1.0)
+	if cropped:
+		_loft(s,[[bottom_line,waist+.014,.099,0,.005],[1.112,waist,.099,0,.004],
+			[1.197,waist+.010,.109,0,.000],[1.222,waist+.018,.113,0,.000]],skin,0)
+		_loft(s,[[1.051,waist+.019,.102,0,.005],[1.074,waist+.014,.100,0,.005]],pants.darkened(.16),0,12,1.0)
+	var hem := 1.208 if cropped else (1.098 if dress else .994)
+	_loft(s,[[hem,waist+.017,.113,0,.003],[maxf(hem+.025,1.163),waist+.019,.113,0,0],
+		[1.303,shoulders*.88,.132,0,-.007],[1.377,shoulders,.100,0,.002],
+		[1.434,shoulders*.72,.073,0,.003],[1.463,.075,.063,0,.001]],top,0,12,material_id)
+	if dress:
+		_loft(s,[[.663,hips*1.34,.174,0,.005],[.705,hips*1.29,.170,0,.005],
+			[.825,hips*1.13,.145,0,.005],[.975,hips*.99,.127,0,.005],
+			[1.110,waist+.021,.114,0,.004]],top,0,14,2.0)
+	# Different necklines and collar/fastener details distinguish similar colors at street distance.
+	_loft(s,[[1.455,.059,.058,0,0],[1.548,.057,.056,0,-.004]],skin,0,10)
+	var collar := top.darkened(.19)
+	if kind in ["polo","office","blouse","denim","jacket","hoodie"]:
+		_loft(s,[[1.417,.105,.076,0,.005],[1.481,.085,.070,0,.006]],collar,0,10,1.0)
+		_loft(s,[[1.035,.010,.013,0,-.105],[1.185,.009,.011,0,-.116],
+			[1.343,.009,.010,0,-.114],[1.421,.009,.011,0,-.076]],top.lightened(.30),0,6,1.0)
+	if kind == "hoodie":
+		_loft(s,[[1.344,.101,.070,0,.068],[1.444,.111,.082,0,.073],
+			[1.502,.083,.064,0,.062]],collar,0,10,1.0)
+	if kind in ["tank","sport","dress"]:
+		for side in [-1.0,1.0]:
+			_loft(s,[[1.394,.022,.007,side*.100,-.077],[1.457,.025,.012,side*.101,-.030],
+				[1.471,.022,.012,side*.091,.027]],top.lightened(.07),0,6,material_id)
+	# Face volume, protruding nose and ears, and individual hair silhouettes.
+	_loft(s,[[1.524,.046,.054,0,-.011],[1.552,.072,.072,0,-.015],
+		[1.594,.090,.086,0,-.011],[1.651,.094,.088,0,-.009],[1.701,.086,.079,0,.000],
+		[1.737,.067,.065,0,.005],[1.762,.035,.032,0,.006]],skin,0,14)
+	_loft(s,[[1.676,.097,.089,0,.009],[1.716,.101,.099,0,.011],
+		[1.762,.081,.074,0,.011],[1.785,.036,.034,0,.012]],hair,0,14)
 	for side in [-1.0,1.0]:
-		_ellipsoid(s,Vector3(side*.095,1.625,-.003),Vector3(.015,.026,.014),skin.darkened(.08),0,4,7)
-		_ellipsoid(s,Vector3(side*.036,1.650,-.095),Vector3(.013,.006,.004),Color("#42322c"),0,4,7)
-	_ellipsoid(s,Vector3(0,1.621,-.103),Vector3(.016,.023,.017),skin,0,5,8)
-	_ellipsoid(s,Vector3(0,1.578,-.088),Vector3(.022,.004,.004),skin.darkened(.31),0,3,7)
-	if style in [1,7,10]:
-		_ellipsoid(s,Vector3(0,1.633,.075),Vector3(.082,.11,.065),hair,0,7,9)
-	if style in [2,8]:
-		_loft(s,[[1.73,.108,.10,0,0],[1.755,.108,.10,0,0],
-			[1.815,.092,.079,0,0],[1.837,.035,.030,0,0]],shirt.darkened(.38),0)
-		_ellipsoid(s,Vector3(0,1.749,-.10),Vector3(.095,.012,.072),shirt.darkened(.38),0,4,10)
-	# Upper garments, sleeves, elbows and hands. Legs formed in the same way.
+		_ellipsoid(s,Vector3(side*.091,1.621,-.003),Vector3(.015,.024,.014),skin.darkened(.07),0,3,7)
+		_ellipsoid(s,Vector3(side*.035,1.647,-.091),Vector3(.014,.006,.005),Color("#ddd6c9"),0,3,7)
+		_ellipsoid(s,Vector3(side*.036,1.647,-.095),Vector3(.006,.006,.004),hair.darkened(.28),0,3,6)
+		_ellipsoid(s,Vector3(side*.035,1.664,-.090),Vector3(.016,.003,.004),hair.darkened(.17),0,3,6)
+	_ellipsoid(s,Vector3(0,1.620,-.103),Vector3(.015,.022,.016),skin,0,4,8)
+	_ellipsoid(s,Vector3(0,1.574,-.081),Vector3(.018,.005,.006),skin.darkened(.27),0,3,7)
+	match cut:
+		"bun":
+			_ellipsoid(s,Vector3(0,1.784,.051),Vector3(.053,.049,.055),hair,0,5,9)
+		"waves", "bob", "silver", "curls", "braid":
+			var length_h := .18 if cut in ["waves","braid"] else .105
+			_ellipsoid(s,Vector3(0,1.613,.066),Vector3(.097,length_h,.063),hair,0,5,9)
+			for side in [-1.0,1.0]:
+				_ellipsoid(s,Vector3(side*.081,1.611,.010),Vector3(.039,length_h*.78,.050),hair,0,5,8)
+				if cut == "curls":
+					_ellipsoid(s,Vector3(side*.092,1.684,.012),Vector3(.046,.057,.048),hair.lightened(.06),0,4,7)
+			if cut == "braid":
+				_loft(s,[[1.315,.020,.018,-.131,-.078],[1.399,.029,.024,-.133,-.069],
+					[1.505,.039,.032,-.107,-.047],[1.625,.041,.037,-.083,0]],hair,0,8)
+		"cap":
+			_loft(s,[[1.715,.107,.099,0,0],[1.745,.108,.104,0,0],
+				[1.790,.083,.074,0,0],[1.805,.041,.038,0,0]],Color("#263449"),0,12,1.0)
+			_ellipsoid(s,Vector3(0,1.731,.106),Vector3(.090,.011,.069),Color("#263449"),0,4,8)
+		"beard":
+			_ellipsoid(s,Vector3(0,1.556,-.036),Vector3(.065,.029,.055),hair,0,4,8)
+	# Same limb tags and pivots as before; separate cloth from the exposed arms and knees.
 	for side in [-1.0,1.0]:
 		var arm := 3 if side < 0 else 4
 		var leg := 1 if side < 0 else 2
-		var sx: float = side*.227*narrow
-		_loft(s,[[1.02,.045,.047,sx+side*.043,0],[1.135,.064,.060,sx+side*.037,.005],
-			[1.25,.078,.072,sx+side*.022,.008],[1.37,.078,.067,sx,.001],
-			[1.423,.043,.044,sx-side*.025,0]],shirt,arm,10)
-		var sleeve := skin if short_sleeve else shirt
-		_loft(s,[[.795,.034,.036,sx+side*.057,-.018],
-			[.88,.044,.046,sx+side*.053,-.012],[.991,.047,.049,sx+side*.043,0],
-			[1.065,.051,.049,sx+side*.037,.004]],sleeve,arm,10)
-		_ellipsoid(s,Vector3(sx+side*.056,.744,-.020),Vector3(.038,.075,.035),skin,arm,7,9)
-		_ellipsoid(s,Vector3(sx+side*.026,.759,-.037),Vector3(.016,.041,.014),skin,arm,5,7)
-		var lx: float = side*.104*narrow
-		_loft(s,[[.126,.061,.067,lx,0],[.20,.069,.072,lx,.011],
-			[.37,.083,.084,lx,.010],[.535,.085,.085,lx,.007],
-			[.69,.10,.102,lx,0],[.86,.112,.119,lx-side*.010,0],
-			[.95,.104,.107,lx-side*.009,.007]],pants,leg,12)
-		_loft(s,[[.023,.072,.131,lx,-.054],[.041,.078,.14,lx,-.059],
-			[.060,.078,.137,lx,-.059]],Color("#292b2f"),leg,10)
-		_loft(s,[[.060,.076,.134,lx,-.058],[.102,.073,.13,lx,-.054],
-			[.14,.066,.101,lx,-.025],[.18,.059,.069,lx,.002]],shoes,leg,10)
-	# Clothing seams, pockets, a small backpack or contrasting shirt placket.
-	if jacket:
-		_loft(s,[[1.04,.012,.008,0,-.11],[1.16,.012,.008,0,-.11],
-			[1.32,.013,.008,0,-.13],[1.41,.012,.008,0,-.091]],shirt.lightened(.23),0,7)
-		for side in [-1.0,1.0]:
-			_ellipsoid(s,Vector3(side*.102,1.13,-.105),Vector3(.040,.055,.012),torso_dark,0,5,8)
-	if style in [3,6,9]:
-		_ellipsoid(s,Vector3(0,1.20,.14),Vector3(.152,.226,.092),Color("#363d48"),0,8,12)
-		for side in [-1.0,1.0]:
-			_loft(s,[[1.03,.025,.013,side*.13,-.083],[1.18,.024,.012,side*.13,-.103],
-				[1.37,.025,.013,side*.13,-.080],[1.424,.028,.017,side*.12,-.046]],Color("#4b4d55"),0,7)
+		var sx: float = side*(shoulders-.013)
+		var sleeve_end := 1.150
+		if sleeveless:
+			sleeve_end = 1.352
+		elif long_sleeves:
+			sleeve_end = .816 if kind in ["hoodie","denim","jacket"] else .945
+		var arm_r := .065 if shoulders <= .21 else .074
+		_loft(s,[[sleeve_end,arm_r*.75,arm_r*.78,sx+side*.035,.004],
+			[maxf(sleeve_end+.026,1.245),arm_r,arm_r*.92,sx+side*.021,.007],
+			[1.374,arm_r*.91,arm_r*.88,sx,.000],
+			[1.417,arm_r*.64,arm_r*.69,sx-side*.021,.001],
+			[1.441,arm_r*.27,arm_r*.38,sx-side*.030,.004]],skin if sleeveless else top,arm,10,0.0 if sleeveless else 1.0)
+		if sleeve_end > .818:
+			_loft(s,[[.791,.030,.033,sx+side*.053,-.017],[lerpf(.791,sleeve_end,.40),.040,.043,sx+side*.047,-.009],
+				[lerpf(.791,sleeve_end,.78),.046,.046,sx+side*.039,-.002],[sleeve_end+.011,arm_r*.74,arm_r*.77,sx+side*.034,.004]],
+				skin,arm,10)
+		_ellipsoid(s,Vector3(sx+side*.050,.750,-.019),Vector3(.032,.064,.031),skin,arm,5,8)
+		var lx: float = side*hips*.57
+		var shin := .058 if hips <= .191 else .065
+		var fabric_start := .735 if kind in ["crop","dress"] else .596 if short_legs else .134
+		if short_legs:
+			_loft(s,[[.133,shin*.76,.058,lx,.002],[.266,shin,.066,lx,.013],
+				[.483,shin*1.16,.071,lx,.008],[fabric_start+.007,.091,.095,lx,0]],skin,leg,10)
+		_loft(s,[[fabric_start,shin if not short_legs else .094,.081,lx,.005],
+			[maxf(fabric_start+.019,.412),.086,.087,lx,.010],
+			[maxf(fabric_start+.032,.663),.096,.098,lx,.004],[.864,.107,.112,lx-side*.007,0],
+			[.934,.092,.104,lx-side*.017,.004]],pants,leg,10,1.0)
+		_loft(s,[[.023,.071,.126,lx,-.050],[.051,.075,.133,lx,-.056],[.068,.074,.133,lx,-.056]],
+			Color("#46444a"),leg,9)
+		_loft(s,[[.067,.074,.131,lx,-.054],[.109,.071,.127,lx,-.051],
+			[.144,.064,.096,lx,-.026],[.168,.056,.069,lx,.002]],shoe,leg,9)
+		if kind == "jacket":
+			_ellipsoid(s,Vector3(side*.088,1.16,-.109),Vector3(.041,.042,.008),collar,0,4,7)
 	s.generate_normals()
 	s.index()
 	return s.commit()
