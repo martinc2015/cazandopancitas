@@ -23,7 +23,7 @@ func key(code: Key, down: bool) -> void:
 func look(dx: float, dy: float = 0.0) -> void:
 	var event := InputEventMouseMotion.new()
 	event.screen_relative = Vector2(dx,dy)
-	player._unhandled_input(event)
+	root.push_input(event, true)
 
 func step(count: int) -> void:
 	for i in count:

@@ -30,19 +30,16 @@ func frames(count: int) -> void:
 
 func run() -> void:
 	var gameplay := "--partida" in OS.get_cmdline_user_args()
-	change_scene_to_file("res://main_menu.tscn")
+	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene") if gameplay else "res://main_menu.tscn")
 	await scene_changed
 	await frames(3)
 	if gameplay:
-		send_key(KEY_ENTER,true)
-		send_key(KEY_ENTER,false)
-		await frames(5)
-		check(current_scene.scene_file_path == "res://game_session.tscn", "Jugar no abre la ciudad")
+		check(current_scene.scene_file_path == "res://game_session.tscn", "El arranque no entra directo al distrito")
 		var player = current_scene.get_node_or_null("Distrito/Explorador")
 		if player == null:
 			quit(1)
 			return
-		check(player.locked and player.wants_control, "Jugar no activa el ratón sin un clic extra")
+		check(player.locked and player.wants_control, "El arranque no activa el ratón sin un clic extra")
 		var start_forward: Vector3 = player.transform.basis.z
 		# Many relative events represent a full turn plus 90 degrees; yaw never clamps.
 		for i in range(80):

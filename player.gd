@@ -6,6 +6,8 @@ var pitch := -0.015
 var bob := 0.0
 var locked := false
 var wants_control := false
+var window_mouse := OS.get_name() == "Windows" and DisplayServer.get_name() != "headless"
+var mouse_anchor := Vector2.ZERO
 signal state_changed(locked: bool)
 
 func _ready() -> void:
@@ -36,13 +38,26 @@ func set_locked(value: bool) -> void:
 
 func _apply_mouse_capture(value: bool) -> void:
 	if DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if value else Input.MOUSE_MODE_VISIBLE
+		if value and window_mouse:
+			# Captured mode can get no mouse deltas from some Windows desktop
+			# connections. Keep normal window motion, confine and hide the pointer.
+			Input.mouse_mode = Input.MOUSE_MODE_CONFINED_HIDDEN
+			_center_window_mouse()
+		else:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if value else Input.MOUSE_MODE_VISIBLE
 	if locked != value:
 		locked = value
 		state_changed.emit(value)
 
+func _center_window_mouse() -> void:
+	# This must be our focused window, not another app or a hidden/minimized game.
+	if not get_window().has_focus():
+		return
+	mouse_anchor = get_viewport().get_visible_rect().get_center()
+	get_viewport().warp_mouse(mouse_anchor)
+
 func _on_focus_entered() -> void:
-	if wants_control:
+	if wants_control and not OS.has_feature("web"):
 		_apply_mouse_capture(true)
 
 func _on_focus_exited() -> void:
@@ -54,17 +69,34 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		set_locked(false)
 		get_tree().quit()
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not locked:
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not locked:
 		set_locked(true)
 	elif event is InputEventMouseMotion and locked:
-		var d: Vector2 = event.screen_relative
-		rotate_y(-d.x * 0.0022)
-		pitch = clampf(pitch - d.y * 0.0022, -1.45, 1.45)
-		head.rotation.x = pitch
+		_look_with_mouse(event)
+		get_viewport().set_input_as_handled()
+
+func _look_with_mouse(event: InputEventMouseMotion) -> void:
+	var d: Vector2 = event.screen_relative if not event.screen_relative.is_zero_approx() else event.relative
+	if window_mouse:
+		# Absolute window positions also work when captured Raw Input isn't
+		# delivered. Update the anchor before each recenter so warp adds no turn.
+		var view := get_viewport().get_visible_rect()
+		d = get_viewport().get_final_transform().basis_xform(event.position - mouse_anchor)
+		mouse_anchor = event.position
+		var edge := view.size * 0.22
+		var central := Rect2(view.position+edge,view.size-edge*2.0)
+		if not central.has_point(mouse_anchor):
+			_center_window_mouse()
+	if d.is_zero_approx():
+		return
+	rotate_y(-d.x * 0.0022)
+	pitch = clampf(pitch - d.y * 0.0022, -1.45, 1.45)
+	head.rotation.x = pitch
 
 func _physics_process(delta: float) -> void:
+	# Browser Escape may be handled by pointer lock rather than sent to the game.
+	if OS.has_feature("web") and locked and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		set_locked(false)
 	if not is_on_floor():
 		velocity.y -= 16.0 * delta
 	var axis := Vector2.ZERO
