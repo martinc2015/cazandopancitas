@@ -38,7 +38,7 @@ func _init(settings: Graphics) -> void:
 		choices.append(button)
 	status = option_label(box, "", 16, Color("#d3e5e9"))
 	var resume := Button.new()
-	resume.text = "Volver   ·   F2"
+	resume.text = "Volver   ·   Esc"
 	resume.custom_minimum_size.y = 46
 	resume.pressed.connect(close)
 	box.add_child(resume)
@@ -75,8 +75,10 @@ func close() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.keycode == KEY_F2:
+	if event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
 		close()
+		return
 	elif event.keycode in [KEY_1, KEY_2, KEY_3]:
 		select_level(event.keycode - KEY_1)
 	else:

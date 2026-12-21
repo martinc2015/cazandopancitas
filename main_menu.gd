@@ -2,6 +2,7 @@ extends Control
 
 const COVER := preload("res://assets/portada/portada2.png")
 
+const Touch := preload("res://touch_controls.gd")
 const Options := preload("res://graphics_options.gd")
 var graphics := preload("res://graphics.gd").new()
 var options := Options.new(graphics)
@@ -12,6 +13,9 @@ var footer: Label
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if OS.has_feature("web") and Touch.enabled():
+		get_window().content_scale_size = Vector2i(720, 640)
+		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	var backdrop := ColorRect.new()
 	backdrop.color = Color("#0a0e17")
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -104,7 +108,7 @@ func _start_game() -> void:
 	if starting:
 		return
 	starting = true
-	if OS.has_feature("web"):
+	if OS.has_feature("web") and not Touch.enabled():
 		# Request pointer lock during the gesture, before loading the district.
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var tree := get_tree()

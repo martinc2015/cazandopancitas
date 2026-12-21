@@ -72,7 +72,7 @@ func _ready() -> void:
 	add_child(detection)
 	detection.setup(player, get_node("Peatones"))
 	if OS.has_feature("web"):
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if player.touch_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			player.set_locked(true)
 		show()
 		_web_loading("ciudad_lista")

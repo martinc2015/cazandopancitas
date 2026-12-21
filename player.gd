@@ -5,6 +5,9 @@ var camera: Camera3D
 var pitch := -0.015
 var bob := 0.0
 var crouching := false
+var touch_mode := preload("res://touch_controls.gd").enabled()
+var touch_controls: Control
+var jump_queued := false
 var options_open := false
 var locked := false
 var wants_control := false
@@ -39,6 +42,11 @@ func _ready() -> void:
 
 func set_locked(value: bool, resuming := false) -> void:
 	wants_control = value
+	if not value:
+		jump_queued = false
+	if touch_mode:
+		_set_locked_state(value)
+		return
 	if OS.has_feature("web"):
 		if value:
 			# Escape can resume play even when the browser requires a fresh click
@@ -83,17 +91,26 @@ func _center_window_mouse() -> void:
 	get_viewport().warp_mouse(mouse_anchor)
 
 func _on_focus_entered() -> void:
-	if wants_control and not OS.has_feature("web"):
+	if wants_control and touch_mode:
+		_set_locked_state(true)
+	elif wants_control and not OS.has_feature("web"):
 		_apply_mouse_capture(true)
 
 func _on_focus_exited() -> void:
 	if locked:
+		jump_queued = false
 		web_free_look = false
 		web_lock_wait = 0.0
 		_apply_mouse_capture(false)
 
 func _input(event: InputEvent) -> void:
 	if options_open:
+		return
+	if not touch_mode and event is InputEventKey and event.physical_keycode == KEY_SPACE and event.pressed and not event.echo and locked:
+		queue_jump()
+		get_viewport().set_input_as_handled()
+		return
+	if touch_mode:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and (not locked or web_free_look):
 		set_locked(true)
@@ -115,12 +132,19 @@ func _look_with_mouse(event: InputEventMouseMotion) -> void:
 			_center_window_mouse()
 	if d.is_zero_approx():
 		return
+	_rotate_view(d)
+
+func _rotate_view(d: Vector2) -> void:
 	rotate_y(-d.x * 0.0022)
 	pitch = clampf(pitch - d.y * 0.0022, -1.45, 1.45)
 	head.rotation.x = pitch
 
+func queue_jump() -> void:
+	if locked and not options_open:
+		jump_queued = true
+
 func _physics_process(delta: float) -> void:
-	if OS.has_feature("web"):
+	if OS.has_feature("web") and not touch_mode:
 		# Use the browser's observed state, not the frame when capture was requested.
 		var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 		if web_lock_wait > 0.0:
@@ -140,15 +164,21 @@ func _physics_process(delta: float) -> void:
 			return
 	if not is_on_floor():
 		velocity.y -= 16.0 * delta
+	elif jump_queued and locked:
+		velocity.y = 5.25
+	jump_queued = false
 	var axis := Vector2.ZERO
-	if locked:
+	if locked and touch_mode and is_instance_valid(touch_controls):
+		axis = Vector2.UP
+		_rotate_view(touch_controls.take_look())
+	elif locked:
 		axis = Vector2(
 			float(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
 			float(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
 		).limit_length(1.0)
 	var desired := transform.basis * Vector3(axis.x, 0.0, axis.y)
-	crouching = locked and (Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C))
-	var speed := 2.4 if crouching else (6.4 if Input.is_physical_key_pressed(KEY_SHIFT) else 4.1)
+	crouching = locked and not touch_mode and (Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C))
+	var speed := 3.25 if touch_mode else (2.4 if crouching else (6.4 if Input.is_physical_key_pressed(KEY_SHIFT) else 4.1))
 	head.position.y = lerpf(head.position.y, 1.12 if crouching else 1.68, 1.0 - exp(-delta * 14.0))
 	velocity.x = move_toward(velocity.x, desired.x * speed, delta * 20.0)
 	velocity.z = move_toward(velocity.z, desired.z * speed, delta * 20.0)

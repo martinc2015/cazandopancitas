@@ -39,9 +39,10 @@ func run() -> void:
 	await frames(2)
 	check(current_scene == menu and not paused and menu.get_node("Jugar").has_focus(), "Esc modificó la portada")
 	send_key(KEY_F2,true)
-	send_key(KEY_ESCAPE,true)
-	check(menu.options.visible and not paused, "Esc modificó las opciones de portada")
 	send_key(KEY_F2,true)
+	check(menu.options.visible, "F2 no debe cerrar Configuracion")
+	send_key(KEY_ESCAPE,true)
+	check(not menu.options.visible and not paused and menu.get_node("Jugar").has_focus(), "Esc no volvio a la portada")
 	if gameplay:
 		current_scene.get_node("Jugar").pressed.emit()
 		await scene_changed
@@ -97,6 +98,21 @@ func run() -> void:
 				player._physics_process(1.0 / 60.0)
 			check(not player.crouching and absf(player.head.position.y - eye) < 0.02, "CROUCH: camera did not recover")
 		print("CROUCH CTRL/C: OK")
+		for i in range(40):
+			await physics_frame
+		check(player.is_on_floor(), "JUMP: did not start on ground")
+		var takeoff: float = player.position.y
+		send_key(KEY_SPACE,true)
+		for i in range(12):
+			await physics_frame
+		check(player.position.y > takeoff + 0.40, "JUMP: space did not cause ascent")
+		var airborne_y: float = player.position.y
+		send_key(KEY_SPACE,true,true)
+		for i in range(60):
+			await physics_frame
+		check(player.is_on_floor() and absf(player.position.y-takeoff) < .05 and airborne_y > takeoff, "JUMP: did not land or repeated")
+		send_key(KEY_SPACE,false)
+		print("JUMP SPACE: OK")
 		var hud = current_scene.get_node("Distrito/Pausa")
 		var crowd = current_scene.get_node("Distrito/Peatones")
 		var detector = current_scene.get_node("Distrito/Deteccion")
@@ -119,10 +135,10 @@ func run() -> void:
 		check(detector.held == 0.64 and detector.alert_time == 0.7 and detector.total == 0, "Cambió la detección en pausa")
 		send_key(KEY_F2,true)
 		check(hud.options.visible, "Falta configuración en pausa")
-		send_key(KEY_ESCAPE,true)
-		check(hud.options.visible and paused, "Esc modificó las opciones de pausa")
 		send_key(KEY_F2,true)
-		check(paused and hud.pause_panel.visible and not hud.options.visible, "Cerrar configuración perdió la pausa")
+		check(hud.options.visible and paused, "F2 no debe cerrar Configuracion de pausa")
+		send_key(KEY_ESCAPE,true)
+		check(paused and hud.pause_panel.visible and not hud.options.visible, "Esc debe volver a pausa sin reanudar")
 		send_key(KEY_ESCAPE,true)
 		check(not paused and player.locked, "No reanuda con Esc")
 		check(music.playing and not music.stream_paused, "No se reanudó la música")

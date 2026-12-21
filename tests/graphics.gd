@@ -36,9 +36,9 @@ func run() -> void:
 		ok = ok and city.environment.ssao_enabled == (level == 2 and RenderingServer.get_current_rendering_method() == "forward_plus")
 		ok = ok and crowd.shared_material.get_shader_parameter("mip_bias") == graphics.WINDOWS[level][6]
 		ok = ok and city.lamps[0].visible == (level > 0)
-		press(KEY_ESCAPE)
-		ok = ok and paused and city.player.options_open and city.get_node("Pausa").options.visible
 		press(KEY_F2)
+		ok = ok and paused and city.player.options_open and city.get_node("Pausa").options.visible
+		press(KEY_ESCAPE)
 		await process_frame
 		ok = ok and not city.player.options_open
 		print("quality ", level, " saved ", graphics.read_level(), " checks ",ok)

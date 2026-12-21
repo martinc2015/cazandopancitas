@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Touch := preload("res://touch_controls.gd")
 const Options := preload("res://graphics_options.gd")
 const CONTROLS := "DISTRITO 01    /    F2  Opciones gráficas    /    Esc para pausar"
 var options: Options
@@ -8,6 +9,7 @@ var resume: Button
 var shade: ColorRect
 var cross: Label
 var bottom: Label
+var touch: Touch
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -25,7 +27,7 @@ func _ready() -> void:
 	stack.add_theme_constant_override("separation", 15)
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cent.add_child(stack)
-	for item in [["N U E V O   D I S T R I T O     /     0 1", 16, Color("#6cebf1")], ["CAZANDO PANCITAS", 48, Color("#f0f6f7")], ["Exploración urbana en primera persona", 20, Color("#a5bccb")], [("Clic para mirar y jugar" if OS.has_feature("web") else "Volvé a la ventana para retomar"), 24, Color("#ffd78a")], ["F2  ·  Opciones gráficas    /    WASD o flechas  ·  Ratón para mirar  ·  Shift para correr / Ctrl o C para agacharte  ·  Esc para pausar", 15, Color("#bcd3df")]]:
+	for item in [["N U E V O   D I S T R I T O     /     0 1", 16, Color("#6cebf1")], ["CAZANDO PANCITAS", 48, Color("#f0f6f7")], ["Exploración urbana en primera persona", 20, Color("#a5bccb")], [("Clic para mirar y jugar" if OS.has_feature("web") else "Volvé a la ventana para retomar"), 24, Color("#ffd78a")], ["F2  ·  Opciones gráficas    /    WASD o flechas  ·  Ratón para mirar  ·  Shift para correr / Ctrl o C para agacharte / Espacio para saltar  ·  Esc para pausar", 15, Color("#bcd3df")]]:
 		var label := Label.new()
 		label.text = item[0]
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -76,6 +78,11 @@ func _ready() -> void:
 	add_child(options)
 	options.quality_changed.connect(func(index: int): get_parent().graphics.apply(get_parent(), index))
 	options.closed.connect(_close_options)
+	if get_parent().player.touch_mode:
+		touch = Touch.new()
+		touch.name = "ControlesTactiles"
+		add_child(touch)
+		get_parent().player.touch_controls = touch
 	update_state(false)
 
 func _button(parent: Control, caption: String, callback: Callable) -> Button:
@@ -91,7 +98,9 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 func update_state(locked: bool) -> void:
 	shade.visible = not locked and not get_tree().paused
 	cross.visible = locked
-	bottom.visible = locked
+	bottom.visible = locked and touch == null
+	if touch:
+		touch.visible = locked and not get_tree().paused
 	bottom.text = CONTROLS + ("    /    Clic para capturar el ratón" if locked and get_parent().player.web_free_look else "")
 
 func _pause() -> void:
@@ -130,7 +139,7 @@ func _return_to_menu() -> void:
 	get_tree().change_scene_to_file("res://main_menu.tscn")
 
 func _input(event: InputEvent) -> void:
-	if options.visible or not event is InputEventKey or not event.pressed or event.echo:
+	if touch != null or options.visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.keycode == KEY_F2:
 		_configure()
