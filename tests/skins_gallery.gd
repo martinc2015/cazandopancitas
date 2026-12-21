@@ -3,13 +3,13 @@ extends SceneTree
 const Crowd := preload("res://crowd.gd")
 const CASES := [
 	["01-proporciones",[0,1,4],0.88,2.02,0.0],
-	["02-rostros",[0,9,11],1.64,.38,.0],
+	["02-rostros",[0,9,11],1.64,.55,.0],
 	["03-peinados",[2,4,6],1.65,.55,-.73],
 	["04-manos",[0],.78,.33,-.03],
 	["05-calzado",[2,5],.14,.40,-.36],
 	["06-ropa",[1,8,10],1.19,1.07,-.24],
-	["07-abdomen",[0,2,4],1.161,.49,0.0],
-	["08-piercing-tatuaje",[0,2,4],1.143,.35,0.0],
+	["07-abdomen",[0,2,4],1.09,.57,0.0],
+	["08-piercing-tatuaje",[0,2,4],1.076,.65,0.0],
 	["09-marcha",[0,5,7],.83,1.93,-.82],
 	["10-lod",[2,5,8],.87,2.05,-.44],
 ]
@@ -19,42 +19,50 @@ func _initialize() -> void:
 
 func run() -> void:
 	var crowd := Crowd.new()
-	var baseline := Crowd.VARIANTS == 12
-	var shader := Shader.new()
-	shader.code = Crowd.WALK_SHADER
-	var shared := ShaderMaterial.new()
-	shared.shader = shader
+	var shared := Crowd.material()
+	var args := OS.get_cmdline_user_args()
+	var pilot := args.has("pilot")
 	var catalog := []
 	var near_count := 0
 	var far_count := 0
 	var types := {}
 	var skin_count := 0
 	var profiles := {}
-	for style in Crowd.VARIANTS:
-		var near_mesh: ArrayMesh = crowd.call("_person",style,null) if baseline else load(crowd.call("mesh_asset",style,false))
-		var far_mesh: ArrayMesh = near_mesh if baseline else load(crowd.call("mesh_asset",style,true))
-		if not is_instance_valid(near_mesh) or not is_instance_valid(far_mesh):
+	for style in (2 if pilot else Crowd.VARIANTS):
+		var near_mesh: ArrayMesh = load(Crowd.mesh_asset(style,0))
+		var mid_mesh: ArrayMesh = load(Crowd.mesh_asset(style,1))
+		var far_mesh: ArrayMesh = load(Crowd.mesh_asset(style,2))
+		if not is_instance_valid(near_mesh) or not is_instance_valid(mid_mesh) or not is_instance_valid(far_mesh):
 			push_error("Falta el mesh horneado para %d" % style)
 			crowd.free()
 			quit(1)
 			return
 		var n := near_mesh.surface_get_array_index_len(0)/3
 		var f := far_mesh.surface_get_array_index_len(0)/3
-		if f < 100 or n < f or (not baseline and f > n*0.54):
+		if f < 100 or mid_mesh.surface_get_array_index_len(0)/3 <= f or mid_mesh.surface_get_array_index_len(0)/3 >= n:
 			push_error("LOD inesperado en %d: %d / %d" % [style,n,f])
 			crowd.free()
 			quit(1)
 			return
 		near_count += n
 		far_count += f
-		catalog.append([near_mesh,far_mesh])
+		catalog.append([near_mesh,far_mesh,mid_mesh])
 		var look: Dictionary = crowd._look(style)
 		types[look.garment] = true
 		if look.get("abdomen_expuesto"):
 			skin_count += 1
-		if not baseline:
-			profiles[look.presentation] = profiles.get(look.presentation,0)+1
-	if not baseline:
+		profiles[look.presentation] = profiles.get(look.presentation,0)+1
+	if pilot:
+		crowd.free()
+		if DisplayServer.get_name() != "headless" and args.size() > 1:
+			await gallery(catalog,shared,args[0],[["piloto",[0,1],.88,2.0,0.0],["perfil",[0,1],.88,2.0,1.4],["caras",[0,1],1.62,.48,0.0]])
+		quit(0)
+		return
+	if profiles.size() != 2 or Crowd.VARIANTS < 20:
+		push_error("Faltan perfiles adultos")
+		quit(1)
+		return
+	else:
 		var combinations := {}
 		var piercings := {}
 		var tattoos := {}
@@ -71,7 +79,7 @@ func run() -> void:
 			piercings[shown.piercing] = true
 			tattoos[shown.tatuaje] = true
 			athletic[shown.abdominales] = true
-		if skin_count != 4 or profiles != {"mujer":8,"hombre":8} or combinations.size() < 20 or piercings.size() != 4 or tattoos.size() != 4 or athletic.size() != 2:
+		if skin_count != 5 or profiles != {"mujer":10,"hombre":10} or combinations.size() < 20 or piercings.size() != 4 or tattoos.size() != 4 or athletic.size() != 2:
 			push_error("Falta diversidad visual: %s, %s" % [profiles,combinations])
 			crowd.free()
 			quit(1)
@@ -79,14 +87,13 @@ func run() -> void:
 		print("COMBINACIONES: %d, piercings %s, tatuajes %s, tipos de abdomen %s" % [combinations.size(),piercings.keys(),tattoos.keys(),athletic.keys()])
 	print("SKINS: %d variantes, %d atuendos, %d triángulos cerca, %d lejos" % [Crowd.VARIANTS,types.size(),near_count,far_count])
 	crowd.free()
-	var args := OS.get_cmdline_user_args()
 	if DisplayServer.get_name() == "headless" or args.is_empty():
 		quit(0)
 		return
-	await gallery(catalog, shared, args[0],baseline)
+	await gallery(catalog, shared, args[0])
 	quit(0)
 
-func gallery(catalog: Array, material: Material, folder: String, baseline: bool) -> void:
+func gallery(catalog: Array, material: Material, folder: String, cases := CASES) -> void:
 	var world := Node3D.new()
 	root.add_child(world)
 	var env := WorldEnvironment.new()
@@ -95,11 +102,11 @@ func gallery(catalog: Array, material: Material, folder: String, baseline: bool)
 	env.environment.background_color = Color("#24344b")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#dcecff")
-	env.environment.ambient_light_energy = .74
+	env.environment.ambient_light_energy = .52
 	world.add_child(env)
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-28.0,155.0,-12.0)
-	key.light_energy = 1.46
+	key.light_energy = 1.03
 	world.add_child(key)
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-50,-38,0)
@@ -112,20 +119,20 @@ func gallery(catalog: Array, material: Material, folder: String, baseline: bool)
 	cam.current = true
 	var actors := Node3D.new()
 	world.add_child(actors)
-	for scene in CASES:
-		for far in [false,true]:
+	for scene in cases:
+		for level in [0,1,2]:
 			for n in actors.get_children():
 				n.free()
 			var styles: Array = scene[1]
 			var zoom: float = scene[3]
 			var view: float = scene[2]
-			var focus_x := 0.22 if scene[0] == "04-manos" else 0.0
+			var focus_x := 0.28 if scene[0] == "04-manos" else 0.0
 			for i in range(styles.size()):
 				var model := MultiMeshInstance3D.new()
 				var batch := MultiMesh.new()
 				batch.transform_format = MultiMesh.TRANSFORM_3D
 				batch.use_custom_data = true
-				batch.mesh = catalog[styles[i]][1 if far else 0]
+				batch.mesh = catalog[styles[i]][level]
 				batch.instance_count = 1
 				var marks: float = [5.0,26.0,15.0][i%3] if scene[0] == "08-piercing-tatuaje" else 0.0
 				batch.set_instance_custom_data(0,Color(float(i)*.20,.73,.14,marks/32.0))
@@ -133,13 +140,13 @@ func gallery(catalog: Array, material: Material, folder: String, baseline: bool)
 				model.multimesh = batch
 				model.material_override = material
 				actors.add_child(model)
-				model.position.x = (float(i)-float(styles.size()-1)/2.0)*maxf(zoom*.48,.19)
+				model.position.x = (float(i)-float(styles.size()-1)/2.0)*maxf(zoom*.48,.36 if scene[0].begins_with("08") else .30)
 				model.rotation.y = scene[4]
 			cam.size = zoom
-			var distance := 13.0 if far else 2.5
+			var distance: float = [2.5,28.0,13.0][level]
 			cam.look_at_from_position(Vector3(focus_x,view,-distance),Vector3(focus_x,view,0))
 			await process_frame
 			await RenderingServer.frame_post_draw
-			var path := folder.path_join("%s-%s-%s.png" % ["base" if baseline else "nuevo",scene[0],"lejos" if far else "cerca"])
+			var path := folder.path_join("%s-%s-%s.png" % ["nuevo",scene[0],["cerca","lejos","medio"][level]])
 			if root.get_texture().get_image().save_png(path) != OK:
 				push_error("No se guardó " + path)

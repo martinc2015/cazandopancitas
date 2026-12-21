@@ -40,14 +40,14 @@ jobs:
           unzip -tq godot-templates.tpz >/dev/null
           export_dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           mkdir -p "$export_dir"
-          unzip -j -q godot-templates.tpz 'templates/web_nothreads_release.zip' -d "$export_dir"
+          unzip -j -q godot-templates.tpz 'templates/web_nothreads_release.zip' 'templates/windows_release_x86_64.exe' -d "$export_dir"
       - name: Generar datos del commit para Godot
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           CAZANDO_COMMIT_LOGIN="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.author.login // empty' || true)" \
             python3 scripts/stamp_version.py
-      - name: Probar y exportar Web
+      - name: Probar y exportar Windows y Web
         run: |
           set -eu
           godot="$RUNNER_TEMP/godot"
@@ -67,6 +67,10 @@ jobs:
           run_checked smoke --script res://tests/smoke.gd
           run_checked skins --script res://tests/skins_gallery.gd
           mkdir -p "$RUNNER_TEMP/cazando-pages"
+          mkdir -p "$RUNNER_TEMP/windows"
+          run_checked windows --export-release Windows "$RUNNER_TEMP/windows/Sano.exe"
+          test -s "$RUNNER_TEMP/windows/Sano.pck"
+          zip -j "$RUNNER_TEMP/cazando-pages/Sano-Windows.zip" "$RUNNER_TEMP/windows/Sano.exe" "$RUNNER_TEMP/windows/Sano.pck"
           run_checked export --export-release Web "$RUNNER_TEMP/cazando-pages/index.html"
           for extension in html js wasm pck; do
             test -s "$RUNNER_TEMP/cazando-pages/index.$extension"
