@@ -48,6 +48,8 @@ func run() -> void:
 		await frames(3)
 		check(current_scene.scene_file_path == "res://game_session.tscn", "Jugar no entra al distrito")
 		var player = current_scene.get_node_or_null("Distrito/Explorador")
+		var music: AudioStreamPlayer = current_scene.get_node("Musica")
+		check(music.playing and music.stream.loop and music.volume_db < -14, "Falta música de fondo en bucle")
 		if player == null:
 			quit(1)
 			return
@@ -87,6 +89,7 @@ func run() -> void:
 		var clock: float = crowd.walk_time
 		await frames(4)
 		check(paused and hud.pause_panel.visible and not player.locked, "Esc debe pausar")
+		check(music.stream_paused, "La música sigue en pausa")
 		check(crowd.walk_time == clock and crowd.walkers[0].at == at, "La multitud sigue avanzando en pausa")
 		check(player.transform == before and player.velocity.x == 2.0, "Movimiento en pausa")
 		check(detector.held == 0.64 and detector.alert_time == 0.7 and detector.total == 0, "Cambió la detección en pausa")
@@ -98,6 +101,7 @@ func run() -> void:
 		check(paused and hud.pause_panel.visible and not hud.options.visible, "Cerrar configuración perdió la pausa")
 		send_key(KEY_ESCAPE,true)
 		check(not paused and player.locked, "No reanuda con Esc")
+		check(music.playing and not music.stream_paused, "No se reanudó la música")
 		check(detector.held == 0.64 and detector.target.serial == crowd.walkers[0].serial, "Se perdió el progreso")
 		await frames(3)
 		check(crowd.walk_time > clock and detector.alert_time < 0.7, "Los relojes no se reanudaron")

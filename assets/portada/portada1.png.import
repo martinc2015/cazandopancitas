@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d1m32jmq6ms42"
-path="res://.godot/imported/sano2.png-4b4c9c8b8f066d9a896b490a16ed47f0.ctex"
+uid="uid://b0wn56etn5yyj"
+path="res://.godot/imported/portada1.png-d9629a255bc9a98f847373c0406fe7f6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/portada/sano2.png"
-dest_files=["res://.godot/imported/sano2.png-4b4c9c8b8f066d9a896b490a16ed47f0.ctex"]
+source_file="res://assets/portada/portada1.png"
+dest_files=["res://.godot/imported/portada1.png-d9629a255bc9a98f847373c0406fe7f6.ctex"]
 
 [params]
 

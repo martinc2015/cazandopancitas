@@ -23,7 +23,7 @@ func run() -> void:
 		var play: Button = menu.get_node("Jugar")
 		var picture: TextureRect = menu.get_node("ImagenPortada")
 		var footer: Label = menu.get_node("DatosVersion")
-		check(picture.texture.get_size() == Vector2(1672, 941), "La portada no es sano2")
+		check(picture.texture == preload("res://assets/portada/portada1.png"), "No se cargó portada1")
 		check(picture.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, "La portada no conserva proporción")
 		check(not footer.text.is_empty(), "Falta el pie de versión")
 		check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Cursor capturado antes de Jugar")
@@ -70,5 +70,7 @@ func run() -> void:
 		var explorer := current_scene.get_node_or_null("Distrito/Explorador")
 		check(explorer != null and (DisplayServer.get_name() == "headless" or explorer.get("locked")), "No captura el cursor al jugar con: " + method)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		current_scene.get_node("Musica").stop()
+		await create_timer(0.1).timeout
 	print("CONFIGURACION PORTADA: %s" % ("OK (Enter y clic)" if failures == 0 else "%d fallas" % failures))
 	quit(0 if failures == 0 else 1)

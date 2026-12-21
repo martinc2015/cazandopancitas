@@ -9,10 +9,12 @@ const PEDESTRIAN_COUNT := 528
 const PAVEMENT := 0.1455
 const MARKET_TOP := 0.29
 const GRID_STEP := 48.0
-const SPACE_CELL := 1.125
-const SPACE_TARGET := 0.64
-const SPACE_RANGE := 1.12
-const SPACE_TIME := 0.30
+const Paths := preload("res://pedestrian_paths.gd")
+const SPACE_CELL := 1.60
+const SPACE_TARGET := 0.82
+const PASSING_GAP := 0.74
+const SPACE_RANGE := 1.60
+const SPACE_TIME := 0.48
 const SPACE_NEIGHBORS := [Vector2i(-1,-1),Vector2i(-1,0),Vector2i(-1,1),
 	Vector2i(0,-1),Vector2i(0,0),Vector2i(0,1),Vector2i(1,-1),Vector2i(1,0),Vector2i(1,1)]
 const VARIANTS := 20
@@ -36,6 +38,7 @@ static func material() -> ShaderMaterial:
 	mat.set_shader_parameter("fade_range", Vector2(FADE_START, FADE_END))
 	return mat
 
+var navigation: Paths
 var lod_distances := Vector3(NEAR_LOD_M, MID_LOD_M, DISTANT_DRAW_M)
 var shared_material: ShaderMaterial
 var player: Node3D
@@ -60,6 +63,8 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 	if not walkers.is_empty():
 		return
 	player = target
+	if navigation == null:
+		navigation = Paths.new()
 	rng.seed = 952438
 	visible_slots.resize(VARIANTS*3)
 	batch_bounds.resize(VARIANTS*3)
@@ -89,15 +94,18 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 		var type := (i*9+int(i/VARIANTS)*7) % VARIANTS
 		var appearance := _look(type)
 		var marks := abdomen_details(i,appearance.abdomen_expuesto)
-		var sign_move: float = route.sign
-		var yaw := (PI if sign_move > 0 else 0.0) if route.along_z else (-PI/2 if sign_move > 0 else PI/2)
-		route.merge({"type":type,"yaw":yaw,"lane_shift":false,"lod":2,"age":appearance.age,"serial":i,"space_offset":Vector2.ZERO,"space_bend":Vector2.ZERO,"space_ready":false,
+		navigation.spawn(route,Vector2(player.global_position.x,player.global_position.z))
+		_advance(route,0.0)
+		route.render_pos = route.route_pos
+		route.floor_y = surface_height(route.route_pos)
+		route.merge({"type":type,"lod":2,"age":appearance.age,"serial":i,"space_offset":Vector2.ZERO,"space_bend":Vector2.ZERO,"space_ready":false,"contacts":[],
 			"adult":appearance.adult,"presentation":appearance.presentation,"abdomen_expuesto":appearance.abdomen_expuesto,
 			"tall":rng.randf_range(0.92,1.07) * (0.98 if appearance.presentation == "mujer" else 1.03),
 			"wide":rng.randf_range(0.94,1.09)},true)
 		route.merge(marks,true)
 		route.gait = Color(rng.randf(),route.speed/(1.23*route.wide),rng.randf(),appearance_code(marks))
 		walkers.append(route)
+	navigation.starts.clear()
 
 # Draw from independent paired lanes, with longitudinal spacing inside a lane
 # and opposite directions on the sidewalk. Some routes use the marked crossings.
@@ -109,7 +117,6 @@ func route_at(i: int) -> Dictionary:
 	var phase := 0
 	var along_z := true
 	var base := 0.0
-	var lane_width := 0.39
 	var lo := -52.0
 	var hi := 53.0
 	var speed_base := 1.24
@@ -150,10 +157,9 @@ func route_at(i: int) -> Dictionary:
 		phase = int(local/2)%2
 		per_lane = 10
 		along_z = false
-		base = -12.75 if track == 0 else -20.2
-		lo = 10.8
-		hi = 22.2
-		lane_width = 0.37
+		base = -10.1 if track == 0 else -20.2
+		lo = 11.85
+		hi = 21.95
 		speed_base = 0.91
 	else:
 		region = "cruces"
@@ -166,7 +172,6 @@ func route_at(i: int) -> Dictionary:
 		base = -6.35 if track%2 == 0 else 6.35
 		lo = -12.3
 		hi = 12.3
-		lane_width = 0.37
 		speed_base = 1.41
 	var sign_move := 1.0 if phase == 0 else -1.0
 	var spread := (hi-lo)/float(per_lane)
@@ -175,11 +180,25 @@ func route_at(i: int) -> Dictionary:
 	# Leave room for the player to start walking without spawning inside anyone.
 	if region == "centro" and track == 1 and absf(at-21.0)<2.3:
 		at += 2.6 if at >= 21.0 else -2.6
-	var fixed_at := base + lane_width*sign_move
 	# Similar speed inside each flow avoids chains of followers bunching together.
-	var pace := speed_base + float(track%3)*0.035 + float(phase)*0.033
-	return {"along_z":along_z,"at":at,"fixed":fixed_at,"lane":lane_width,"lane_base":base,
+	var pace := speed_base + float(track%3)*0.035
+	return {"along_z":along_z,"at":at,"lane_base":base,
 		"lo":lo,"hi":hi,"speed":pace,"sign":sign_move,"region":region}
+
+# Sample by distance so that corners and detours preserve walking speed.
+func _advance(npc: Dictionary, delta: float) -> void:
+	var curve: Curve2D = npc.curve
+	var travel := fmod(npc.travel + delta*npc.speed,npc.length)
+	var here := curve.sample_baked(travel)
+	var ahead := curve.sample_baked(fmod(travel+0.18,npc.length))
+	var forward := (ahead-here).normalized()
+	var yaw := atan2(-forward.x,-forward.y)
+	npc.yaw = lerp_angle(npc.yaw,yaw,minf(1.0,delta*10.0)) if delta > 0 else yaw
+	npc.route_velocity = forward * float(npc.speed)
+	npc.travel = travel
+	npc.route_pos = here
+	npc.at = here.y if npc.along_z else here.x
+	npc.fixed = here.x if npc.along_z else here.y
 
 func _physics_process(delta: float) -> void:
 	if walkers.is_empty() or not is_instance_valid(player):
@@ -195,27 +214,10 @@ func _physics_process(delta: float) -> void:
 	var working_range_squared := working_range*working_range
 	var draw_range_squared := lod_distances.z*lod_distances.z
 	for npc in walkers:
-		var next_at: float = npc.at + delta * npc.speed * npc.sign
-		if next_at > npc.hi or next_at < npc.lo:
-			npc.sign = -npc.sign
-			npc.lane_shift = true
-			next_at = clampf(next_at,npc.lo,npc.hi)
-		var next_fixed: float = npc.fixed
-		if npc.lane_shift:
-			var lane_goal: float = npc.lane_base+npc.lane*npc.sign
-			next_fixed = move_toward(npc.fixed,lane_goal,delta*1.12)
-			if is_equal_approx(next_fixed,lane_goal):
-				npc.lane_shift = false
-		# Pedestrians are visual inhabitants. They neither impede nor steer the player.
-		npc.at = next_at
-		npc.fixed = next_fixed
-		var here := Vector2(next_fixed,next_at) if npc.along_z else Vector2(next_at,next_fixed)
-		var yaw: float = (PI if npc.sign > 0 else 0.0) if npc.along_z else (-PI/2 if npc.sign > 0 else PI/2)
-		npc.yaw = lerp_angle(npc.yaw,yaw,minf(1.0,delta*5.0))
+		_advance(npc,delta)
+		var here: Vector2 = npc.route_pos
 		var distance_squared := here.distance_squared_to(target)
 		if distance_squared <= working_range_squared:
-			npc.route_pos = here
-			npc.route_velocity = (Vector2.DOWN if npc.along_z else Vector2.RIGHT)*float(npc.speed*npc.sign)
 			var bucket := _spatial_cell(here)
 			npc.space_cell = bucket
 			if not space_grid.has(bucket):
@@ -234,17 +236,31 @@ func _physics_process(delta: float) -> void:
 			npc.lod = 0 if distance_squared<near_limit*near_limit else (1 if distance_squared<mid_limit*mid_limit else 2)
 			in_range.append(npc)
 		else:
+			npc.render_pos = here
 			npc.space_offset = Vector2.ZERO
 			npc.space_ready = false
 	for npc in in_range:
-		var route_pos: Vector2 = npc.route_pos
 		# Alternate adjacent walkers to spread neighbor-query cost; movement stays per tick.
 		if not npc.space_ready or (int(npc.serial) & 1) == space_tick:
 			npc.space_bend = _separation(npc)
 			npc.space_ready = true
 		var bend: Vector2 = npc.space_bend
-		npc.space_offset = npc.space_offset.move_toward(bend,delta*1.34)
-		npc.render_pos = route_pos + npc.space_offset
+		npc.space_offset = npc.space_offset.move_toward(bend,delta*1.15)
+	# Two neighbors avoiding a third can step towards each other. Resolve each
+	# local pair once, at a bounded speed and inside the obstacle-free corridor.
+	for npc in in_range:
+		var here: Vector2 = npc.route_pos + npc.space_offset
+		for other in npc.contacts:
+			var away: Vector2 = here - (other.route_pos + other.space_offset)
+			var gap := away.length()
+			if gap >= PASSING_GAP or gap < 0.0001:
+				continue
+			var shift := away * (minf(delta*2.4, (PASSING_GAP-gap)*0.5) / gap)
+			npc.space_offset = (npc.space_offset + shift).limit_length(Paths.SIDESTEP)
+			other.space_offset = (other.space_offset - shift).limit_length(Paths.SIDESTEP)
+			here = npc.route_pos + npc.space_offset
+	for npc in in_range:
+		npc.render_pos = npc.route_pos + npc.space_offset
 		npc.floor_y = surface_height(npc.render_pos)
 
 static func _spatial_cell(pos: Vector2) -> Vector2i:
@@ -258,6 +274,7 @@ func _separation(npc: Dictionary) -> Vector2:
 	var cell: Vector2i = npc.space_cell
 	var serial: int = npc.serial
 	var push := Vector2.ZERO
+	npc.contacts.clear()
 	for offset in SPACE_NEIGHBORS:
 		var neighbors: Array = space_grid.get(cell+offset,empty_space_bin)
 		for other in neighbors:
@@ -268,6 +285,8 @@ func _separation(npc: Dictionary) -> Vector2:
 			var distance_squared := away.length_squared()
 			if distance_squared > SPACE_RANGE * SPACE_RANGE:
 				continue
+			if serial < other_serial:
+				npc.contacts.append(other)
 			var dv: Vector2 = own_v - other.route_velocity
 			var speed_squared := dv.length_squared()
 			var projection := away.dot(dv)
@@ -288,11 +307,7 @@ func _separation(npc: Dictionary) -> Vector2:
 			if axis.is_zero_approx():
 				axis = Vector2.RIGHT if serial<other_serial else Vector2.LEFT
 			push += axis*(SPACE_TARGET-sqrt(gap_squared))*0.60
-	if npc.along_z:
-		push.x = clampf(push.x,-0.29,0.29)
-	else:
-		push.y = clampf(push.y,-0.29,0.29)
-	return push.limit_length(0.43)
+	return push.limit_length(Paths.SIDESTEP)
 
 static func surface_height(pos: Vector2) -> float:
 	var across := absf(fposmod(pos.x+GRID_STEP*0.5,GRID_STEP)-GRID_STEP*0.5)

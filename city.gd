@@ -21,6 +21,7 @@ var meshes := {}
 var rng := RandomNumberGenerator.new()
 var player: CharacterBody3D
 var sight_bodies := {}
+var pedestrian_paths := preload("res://pedestrian_paths.gd").new()
 
 func _web_loading(stage: String) -> void:
 	if OS.has_feature("web"):
@@ -54,6 +55,7 @@ func _ready() -> void:
 	if ResourceLoader.exists("res://crowd.gd"):
 		var people = load("res://crowd.gd").new()
 		people.name = "Peatones"
+		people.navigation = pedestrian_paths
 		add_child(people)
 		if OS.has_feature("web"):
 			await people.setup(player)
@@ -126,6 +128,8 @@ func build_materials() -> void:
 	material("wood", "#715443", 0.0, 0.9)
 
 func shape(pos: Vector3, size: Vector3, mat: String, spin := 0.0, form := "box") -> void:
+	# The only spheres are tree crowns, circular in the horizontal plane.
+	pedestrian_paths.register(pos,size,spin if form == "box" else 0.0)
 	var key := "%d:%d:%s:%s" % [cell.x, cell.y, mat, form]
 	if not batches.has(key):
 		batches[key] = [mat, form, []]
@@ -164,6 +168,7 @@ func submit_batches() -> void:
 	batches.clear()
 
 func solid(pos: Vector3, size: Vector3) -> void:
+	pedestrian_paths.register(pos,size)
 	var body := StaticBody3D.new()
 	var collision := CollisionShape3D.new()
 	var volume := BoxShape3D.new()

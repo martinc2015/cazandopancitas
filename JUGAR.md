@@ -19,6 +19,8 @@ Cada detección válida suma 100 puntos por el abdomen descubierto. Se acumulan 
 
 Los abdominales marcados y el piercing activan un destello dorado y un sonido especial. Si el personaje tiene ambos, se escucha una sola melodía de tres notas.
 
+Durante la partida suena *Paseo*, una pieza instrumental original de piano eléctrico a 75 pulsos por minuto. Se reproduce en bucle a volumen bajo y se pausa con el juego.
+
 ## Opciones gráficas
 
 F2 abre las opciones y libera el ratón. Elegí Bajo, Medio o Alto con un clic o con las teclas 1, 2 y 3. Para cerrar las opciones, usá F2 o Volver. El perfil inicial es Alto. Los cambios se aplican al instante y cada plataforma guarda su preferencia. En el navegador la persistencia requiere almacenamiento local.
@@ -27,7 +29,9 @@ Windows usa Forward+ con respaldo de compatibilidad. Alto habilita oclusión amb
 
 ## Materiales y rendimiento
 
-Ciudad y carteles generados por código. Peatones derivados de MakeHuman (CC0), con tres niveles de detalle. Las referencias de `imagenes/` no se usan como texturas. Lotes MultiMesh por zona y alcance de sombras según el perfil. Las colisiones son simples. El movimiento sigue la dirección de las teclas y el ratón: podés atravesar a los peatones sin frenarte. Los edificios y límites de la ciudad siguen siendo sólidos.
+Ciudad y carteles generados por código. Peatones derivados de MakeHuman (CC0), con tres niveles de detalle. Las referencias de `imagenes/` no se usan como texturas. Lotes MultiMesh por zona y alcance de sombras según el perfil.
+
+Al cargar el mapa se calculan 22 recorridos compartidos con desvíos alrededor de edificios, árboles y mobiliario. Los peatones anticipan los cruces con sus vecinos y se apartan dentro del espacio libre. Podés atravesarlos sin frenarte. Los edificios y límites de la ciudad siguen siendo sólidos.
 
 Para verificar importación y movimiento sin abrir una ventana:
 
@@ -35,5 +39,6 @@ Para verificar importación y movimiento sin abrir una ventana:
 godot --headless --path . --editor --import --quit
 godot --headless --path . --script res://tests/smoke.gd
 godot --headless --audio-driver Dummy --path . --script res://tests/detection.gd
+godot --headless --audio-driver Dummy --path . --script res://tests/navigation.gd
 godot --headless --path . --script res://tests/menu_smoke.gd
 ```
