@@ -20,6 +20,7 @@ var cell := Vector2i.ZERO
 var meshes := {}
 var rng := RandomNumberGenerator.new()
 var player: CharacterBody3D
+var sight_bodies := {}
 
 func _web_loading(stage: String) -> void:
 	if OS.has_feature("web"):
@@ -126,6 +127,22 @@ func shape(pos: Vector3, size: Vector3, mat: String, spin := 0.0, form := "box")
 		batches[key] = [mat, form, []]
 	var basis := Basis(Vector3.UP, spin).scaled_local(size)
 	batches[key][2].append(Transform3D(basis, pos))
+	# Street furniture and facade details are rendered without player collisions.
+	# Only boxes crossing a possible eye-to-waist ray need a query shape.
+	if form == "box" and pos.y + size.y*0.5 >= 0.93 and pos.y - size.y*0.5 <= 2.0 and minf(size.x,size.z) < 3.0:
+		if not sight_bodies.has(cell):
+			var body := StaticBody3D.new()
+			body.collision_layer = 2
+			body.collision_mask = 0
+			add_child(body)
+			sight_bodies[cell] = body
+		var box := BoxShape3D.new()
+		box.size = size
+		var proxy := CollisionShape3D.new()
+		proxy.shape = box
+		proxy.position = pos
+		proxy.rotation.y = spin
+		sight_bodies[cell].add_child(proxy)
 
 func submit_batches() -> void:
 	for a in batches.values():

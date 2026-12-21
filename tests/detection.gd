@@ -18,11 +18,19 @@ func run() -> void:
 	var player = city.get_node("Explorador")
 	check(crowd.walkers.size() == 528, "528 peatones")
 	check(crowd.VARIANTS == 20, "20 perfiles")
+	var ids := {}
+	crowd.set_physics_process(false)
+	crowd.set_process(false)
+	crowd.nearby.clear()
+	player.set_physics_process(false)
+	detector.set_process(false)
 	var eligible_count := 0
 	for npc in crowd.walkers:
+		ids[npc.serial] = true
 		if detector.eligible(npc):
 			eligible_count += 1
 			check(npc.type % 2 == 0 and crowd.GARMENTS[npc.type] == "deportivo", "Atributos y ropa coinciden")
+	check(ids.size() == 528, "Identificadores únicos")
 	check(eligible_count > 0, "Hay objetivos")
 	var example: Dictionary = crowd.walkers[0]
 	var sample: Dictionary = example.duplicate()
@@ -47,6 +55,17 @@ func run() -> void:
 	sample.abdomen_expuesto = false
 	check(not detector.eligible(sample), "Abdomen cubierto excluido")
 	sample.abdomen_expuesto = true
+	sample.pancita_visible = false
+	check(not detector.eligible(sample), "Visibilidad independiente")
+	sample.pancita_visible = true
+	for mask in 16:
+		var combo := sample.duplicate()
+		combo.abdomen_plano = bool(mask & 1)
+		combo.abdominales = bool(mask & 2)
+		combo.piercing = "aro_plata" if mask & 4 else ""
+		combo.tatuaje = "luna" if mask & 8 else ""
+		var expected := 100+50*(mask&1)+100*((mask>>1)&1)+75*((mask>>2)&1)+75*((mask>>3)&1)
+		check(detector.value(combo) == expected, "Combinación %d" % mask)
 	# Isolated target and camera positions avoid assumptions about street layout.
 	sample.render_pos = Vector2(0,0)
 	sample.floor_y = 0.0
@@ -62,6 +81,21 @@ func run() -> void:
 	sample.yaw = PI
 	check(not detector.visible_candidate(sample,player.camera), "Espalda excluida")
 	sample.yaw = 0.0
+	var goal: Vector3 = detector.sight.abdomen(sample)
+	var head: Vector3 = detector.sight.head_position(sample)
+	check(head.y > 1.68 and head.y < 1.85, "Altura de cabeza animada")
+	sample.tall = 0.92
+	check(is_equal_approx(detector.sight.head_position(sample).y,head.y*0.92), "Escala individual")
+	sample.tall = 1.0
+	crowd.walk_time += 0.2
+	check(not detector.sight.head_position(sample).is_equal_approx(head),"La cabeza acompaña la marcha")
+	crowd.walk_time -= 0.2
+	check(detector.Sight.faded(sample,Vector3(0,1.7,0.2)), "Interior oculto")
+	check(not detector.Sight.faded(sample,Vector3(0,1.7,1.0)), "Visible a un metro")
+	player.position = goal - player.head.position - Vector3(0,0,15)
+	check(detector.visible_candidate(sample,player.camera), "Límite inclusivo a 15 m")
+	player.position.z -= 0.001
+	check(not detector.visible_candidate(sample,player.camera), "15,001 m excluidos")
 	player.position.z = -17.0
 	await physics_frame
 	check(not detector.visible_candidate(sample,player.camera), "Más de quince metros excluido")
@@ -83,15 +117,72 @@ func run() -> void:
 	obstacle.queue_free()
 	await physics_frame
 	check(detector.visible_candidate(sample,player.camera), "Recupera línea de visión")
-	crowd.in_range.append(sample)
+	# Same line through a decorative lamp post, invisible to the player's mask.
+	player.position = Vector3(7.45,0,6.15)
+	sample.render_pos = Vector2(7.45,10.15)
+	check(not detector.visible_candidate(sample,player.camera), "Poste visual bloquea la mirada")
+	var pass_ray := PhysicsRayQueryParameters3D.create(player.camera.global_position,detector.sight.abdomen(sample),player.collision_mask,[player.get_rid()])
+	check(player.get_world_3d().direct_space_state.intersect_ray(pass_ray).is_empty(), "Poste no bloquea al jugador")
+	player.position = Vector3(0,0,-4)
+	sample.render_pos = Vector2.ZERO
+	crowd.nearby.append(sample)
 	player.locked = true
+	var blocker := sample.duplicate()
+	blocker.serial = 1234
+	blocker.presentation = "hombre"
+	blocker.render_pos = Vector2(0,-2)
+	crowd.nearby.append(blocker)
+	for i in 12:
+		detector._process(0.1)
+	check(detector.total == 0 and not detector.marker_ready and not detector.sound.playing,"Peatón ocluye sin premio ni sonido")
+	blocker.render_pos.x = 0.8
+	detector._process(0.06)
+	detector._process(0.99)
+	check(detector.marker_ready and detector.total == 0 and not detector.sound.playing,"Progreso sin premio")
+	blocker.render_pos.x = 0
+	detector.sample_clock = 0.0
+	detector._process(0.005)
+	check(detector.held == 0 and detector.target.is_empty() and not detector.marker_ready,"Oclusión entre muestreos reinicia la mirada")
+	blocker.render_pos = Vector2(0,1)
+	detector._process(0.06)
+	detector._process(0.5)
+	check(detector.held == 0.5,"El peatón detrás no bloquea")
+	player.options_open = true
+	detector._process(0.01)
+	check(detector.held == 0,"Pausa interrumpe")
+	player.options_open = false
+	var twin := sample.duplicate()
+	twin.serial = 10000
+	twin.render_pos.x = 0.4
+	crowd.nearby.append(twin)
+	detector._process(0.06)
+	detector._process(0.65)
+	check(detector.target.serial == sample.serial,"Primer objetivo centrado")
+	sample.render_pos.x = -0.4
+	twin.render_pos.x = 0
 	detector._process(0.4)
-	check(detector.total == 0 and detector.held < 1.0, "Mirada breve sin puntuar")
-	detector._process(0.4)
-	check(detector.total == 0, "Aún no se cumple un segundo")
-	detector._process(0.21)
-	check(detector.total == 350 and detector.alert_time == 1.0, "Puntos y alerta simultáneos")
-	detector._confirm(sample)
-	check(detector.total == 350 and detector.scored.has(9999), "No duplica puntos")
+	check(detector.target.serial == twin.serial and detector.held == 0,"Cambiar de peatón no hereda progreso")
+	detector._process(0.99)
+	check(detector.total == 0 and not detector.sound.playing,"Aún no se cumple un segundo")
+	var finished := [0]
+	detector.sound.finished.connect(func(): finished[0] += 1)
+	AudioServer.set_bus_volume_db(0,-6.0)
+	detector._process(0.01)
+	check(detector.total == 350 and detector.alert_time == 1.0 and detector.sound.playing,"Puntos y alerta simultáneos")
+	check(is_equal_approx(AudioServer.get_bus_volume_db(0),-6.0),"Respeta el volumen")
+	await create_timer(0.35).timeout
+	detector._confirm(twin.duplicate())
+	check(detector.total == 350 and not detector.sound.playing and finished[0] == 1,"Un premio y un sonido por ID")
+	sample.render_pos.x = 0
+	twin.render_pos = Vector2(0,-2)
+	detector._process(0.1)
+	check(detector.target.is_empty(), "Un peatón puntuado sigue tapando a otro")
+	twin.render_pos.x = 1
+	detector._process(0.1)
+	detector._process(1.0)
+	await create_timer(0.35).timeout
+	check(detector.total == 700 and detector.scored.size() == 2 and finished[0] == 2,"Dos idénticos puntúan una vez cada uno")
+	detector._process(1.1)
+	check(detector.total == 700 and not detector.sound.playing,"No repite al mantener la mirada")
 	print("Detección: ", "OK" if failures == 0 else "%d fallos" % failures)
 	quit(0 if failures == 0 else 1)

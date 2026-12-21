@@ -1,6 +1,6 @@
 # Cazando Pancitas · Distrito 01
 
-Prototipo de exploración urbana en primera persona. No incluye misiones, combate, tráfico controlable ni interacción con peatones. La ciudad mide aproximadamente 208 × 208 m (16 manzanas); 528 peatones recorren las veredas, las calles laterales, el mercado y los pasos peatonales; 96 usan las veredas del corredor principal. Se dibujan a medida que el jugador se acerca y se apartan un poco si te acercás.
+Prototipo de exploración urbana en primera persona. Mantené la mirada en el abdomen visible de un objetivo de frente durante un segundo, a 15 metros o menos. El aro verde muestra el progreso. Si perdés la línea de visión, el aro vuelve a empezar. Cada peatón suma una sola vez por partida. La ciudad mide aproximadamente 208 × 208 m (16 manzanas); 528 peatones recorren las veredas, las calles laterales, el mercado y los pasos peatonales; 96 usan las veredas del corredor principal. Se dibujan a medida que el jugador se acerca y se desvanecen al atravesarlos.
 
 ## Abrirlo
 
@@ -27,5 +27,6 @@ Para verificar importación y movimiento sin abrir una ventana:
 ```shell
 godot --headless --path . --editor --import --quit
 godot --headless --path . --script res://tests/smoke.gd
+godot --headless --audio-driver Dummy --path . --script res://tests/detection.gd
 godot --headless --path . --script res://tests/menu_smoke.gd
 ```

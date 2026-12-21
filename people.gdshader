@@ -1,6 +1,9 @@
 shader_type spatial;
 render_mode cull_disabled;
 uniform bool fine_detail = false;
+uniform float walk_time = -1.;
+uniform vec2 fade_range;
+varying flat float coverage;
 uniform sampler2D relief : filter_linear_mipmap, repeat_disable;
 uniform float mip_bias = 0.0;
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
@@ -14,6 +17,9 @@ mat4 pose(int bone,int frame){
 	return transpose(mat4(texelFetch(walk,ivec2(x,frame),0),texelFetch(walk,ivec2(x+1,frame),0),texelFetch(walk,ivec2(x+2,frame),0),vec4(0,0,0,1)));
 }
 void vertex(){
+	// One coverage value for the whole walker, including eyes, hair and clothing.
+	float proximity=distance(CAMERA_POSITION_WORLD.xz,MODEL_MATRIX[3].xz)/length(MODEL_MATRIX[0].xyz);
+	coverage=walk_time<0.?1.:smoothstep(fade_range.x,fade_range.y,proximity);
 	surface_pos=VERTEX;
 	style=floor(UV2.x/256.0);
 	fabric=floor(UV2.y/256.0);
@@ -25,7 +31,7 @@ void vertex(){
 		VERTEX+=CUSTOM0.xyz*close;
 	}
 	// Distance travelled per stride already includes the instance scale.
-	float phase=fract(TIME*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r)*32.;
+	float phase=fract((walk_time<0.?TIME:walk_time)*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r)*32.;
 	float posture=INSTANCE_CUSTOM.b-.5;
 	if(VERTEX.y>1.52){
 		float glance=.085*sin(TIME*.76+INSTANCE_CUSTOM.r*29.)*smoothstep(1.52,1.60,VERTEX.y);
@@ -53,6 +59,11 @@ void vertex(){
 	NORMAL=normalize(mat3(m)*NORMAL)*vec3(-1,1,-1);
 }
 void fragment(){
+	// Stable screen-door fade keeps depth writes and the opaque MultiMesh batches.
+	if(coverage<1.){
+		float threshold=fract(52.982*fract(dot(floor(FRAGCOORD.xy),vec2(.06711,.00584))));
+		if(coverage<=threshold) discard;
+	}
 	vec4 tex=texture(atlas,UV,mip_bias);
 	if(tex.a < (fabric>4.5?.24:(fabric==3.0?.32:.43))) discard;
 

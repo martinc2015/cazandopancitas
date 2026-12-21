@@ -23,12 +23,16 @@ const TATTOOS := ["","luna","ramita","flores_cintura"]
 const GARMENTS := ["deportivo","remera","deportivo","camisa","deportivo","traje","falda","jean","casual","abrigo","casual","camisa","deportivo","jardinero","casual","manga_larga","deportivo","remera","falda","abrigo"]
 const AGES := [26,30,23,42,33,39,38,31,45,40,68,72,28,47,37,32,25,27,41,35]
 const MID_LOD_M := 23.0
+const FADE_START := 0.38
+const FADE_END := 0.82
+const SIGHT_RANGE := 16.0 # 15 m plus a margin for body width and animated offsets.
 
 static func material() -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://people.gdshader")
 	mat.set_shader_parameter("atlas",load("res://assets/peatones/atlas.webp"))
 	mat.set_shader_parameter("walk",load("res://assets/peatones/walk.res"))
+	mat.set_shader_parameter("fade_range", Vector2(FADE_START, FADE_END))
 	return mat
 
 var lod_distances := Vector3(NEAR_LOD_M, MID_LOD_M, DISTANT_DRAW_M)
@@ -40,6 +44,8 @@ var walkers: Array[Dictionary] = []
 var visible_slots := PackedInt32Array()
 var batch_bounds: Array[AABB] = []
 var in_range: Array[Dictionary] = []
+var nearby: Array[Dictionary] = []
+var walk_time := 0.0
 var dirty := false
 var space_grid := {}
 var space_bins: Array[Array] = []
@@ -178,6 +184,7 @@ func _physics_process(delta: float) -> void:
 	if walkers.is_empty() or not is_instance_valid(player):
 		return
 	in_range.clear()
+	nearby.clear()
 	space_grid.clear()
 	space_tick = 1-space_tick
 	var space_bin_count := 0
@@ -219,6 +226,8 @@ func _physics_process(delta: float) -> void:
 				space_bin_count += 1
 			space_grid[bucket].append(npc)
 		if distance_squared <= draw_range_squared:
+			if distance_squared <= SIGHT_RANGE * SIGHT_RANGE:
+				nearby.append(npc)
 			var near_limit := lod_distances.x + (LOD_HYSTERESIS_M if npc.lod==0 else -LOD_HYSTERESIS_M)
 			var mid_limit := lod_distances.y + (LOD_HYSTERESIS_M if npc.lod<2 else -LOD_HYSTERESIS_M)
 			npc.lod = 0 if distance_squared<near_limit*near_limit else (1 if distance_squared<mid_limit*mid_limit else 2)
@@ -294,9 +303,11 @@ static func surface_height(pos: Vector2) -> float:
 
 # Update once per rendered frame even when several physics steps are needed.
 # Recheck after a mouse turn between ticks, so newly exposed people never pop in.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if walkers.is_empty():
 		return
+	walk_time += delta
+	shared_material.set_shader_parameter("walk_time", walk_time)
 	var camera := get_viewport().get_camera_3d()
 	var planes: Array[Plane] = []
 	if camera:

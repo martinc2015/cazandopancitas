@@ -1,5 +1,7 @@
 extends CanvasLayer
 ## One target at a time. The crowd's nearby render list limits candidate work.
+const Sight := preload("res://pedestrian_sight.gd")
+const HINT_PATH := "user://gaze_hint_seen"
 const MAX_DISTANCE := 15.0
 const HOLD_SECONDS := 1.0
 const SAMPLE_SECONDS := 0.05
@@ -16,6 +18,10 @@ var points := {"base": BASE_POINTS, "flat": FLAT_BONUS, "abs": ABS_BONUS,
 	"piercing": PIERCING_BONUS, "tattoo": TATTOO_BONUS}
 var player: CharacterBody3D
 var people: Node3D
+var sight: Sight
+var hint_time := 0.0
+var hint_pending := false
+var ray := PhysicsRayQueryParameters3D.new()
 var target: Dictionary = {}
 var scored := {}
 var total := 0
@@ -33,6 +39,21 @@ var sound: AudioStreamPlayer
 func setup(the_player: CharacterBody3D, the_people: Node3D) -> void:
 	player = the_player
 	people = the_people
+	sight = Sight.new(people)
+	ray.exclude = [player.get_rid()]
+	ray.hit_from_inside = true
+	hint_pending = DisplayServer.get_name() != "headless" and not FileAccess.file_exists(HINT_PATH)
+	player.state_changed.connect(_control_changed)
+
+func _control_changed(locked: bool) -> void:
+	if not locked:
+		_reset()
+	elif hint_pending:
+		hint_pending = false
+		hint_time = 5.0
+		var file := FileAccess.open(HINT_PATH, FileAccess.WRITE)
+		if file:
+			file.store_8(1)
 
 func _ready() -> void:
 	overlay = Control.new()
@@ -51,59 +72,74 @@ static func eligible(npc: Dictionary) -> bool:
 func value(npc: Dictionary) -> int:
 	return points.base + (points.flat if npc.abdomen_plano else 0) + (points.abs if npc.abdominales else 0) + (points.piercing if npc.piercing != "" else 0) + (points.tattoo if npc.tatuaje != "" else 0)
 
-static func abdomen(npc: Dictionary) -> Vector3:
-	var facing := Basis(Vector3.UP, float(npc.yaw)) * Vector3(0, 0, -1)
-	var pos: Vector2 = npc.render_pos
-	return Vector3(pos.x, float(npc.floor_y) + 1.12 * float(npc.tall), pos.y) + facing * (0.16 * float(npc.wide))
-
-static func head_position(npc: Dictionary) -> Vector3:
-	var pos: Vector2 = npc.render_pos
-	return Vector3(pos.x, float(npc.floor_y) + 2.18 * float(npc.tall), pos.y)
+func _project_visible(npc: Dictionary, camera: Camera3D) -> Vector2:
+	if not eligible(npc) or scored.has(npc.serial):
+		return Vector2.INF
+	var eye := camera.global_position
+	if Sight.faded(npc,eye):
+		return Vector2.INF
+	var belly := sight.abdomen(npc)
+	if eye.distance_squared_to(belly) > max_distance * max_distance:
+		return Vector2.INF
+	var facing := Basis(Vector3.UP, float(npc.yaw)) * Vector3.FORWARD
+	if facing.dot((eye - belly).normalized()) < 0.35 or not camera.is_position_in_frustum(belly):
+		return Vector2.INF
+	var screen := camera.unproject_position(belly)
+	var error := screen.distance_squared_to(overlay.size * 0.5)
+	if error > AIM_RADIUS_PX * AIM_RADIUS_PX:
+		return Vector2.INF
+	ray.from = eye
+	ray.to = belly
+	if not player.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+		return Vector2.INF
+	if sight.blocked(eye,belly,npc.serial):
+		return Vector2.INF
+	return screen
 
 func visible_candidate(npc: Dictionary, camera: Camera3D) -> bool:
-	if not eligible(npc) or scored.has(npc.serial):
-		return false
-	var belly := abdomen(npc)
-	var eye := camera.global_position
-	if eye.distance_squared_to(belly) > max_distance * max_distance:
-		return false
-	var facing := Basis(Vector3.UP, float(npc.yaw)) * Vector3(0, 0, -1)
-	if facing.dot((eye - belly).normalized()) < 0.35:
-		return false
-	if camera.is_position_behind(belly):
-		return false
-	var screen := camera.unproject_position(belly)
-	var size := overlay.size
-	if screen.x < 16 or screen.y < 16 or screen.x > size.x - 16 or screen.y > size.y - 16:
-		return false
-	if screen.distance_to(size * 0.5) > AIM_RADIUS_PX:
-		return false
-	var query := PhysicsRayQueryParameters3D.create(eye, belly)
-	query.exclude = [player.get_rid()]
-	if not player.get_world_3d().direct_space_state.intersect_ray(query).is_empty():
-		return false
-	return true
-
-func _candidates() -> Array:
-	var result: Array = []
-	var here := Vector2(player.global_position.x, player.global_position.z)
-	for npc in people.in_range:
-		if eligible(npc) and not scored.has(npc.serial) and npc.render_pos.distance_squared_to(here) <= max_distance * max_distance:
-			result.append(npc)
-	return result
+	return _project_visible(npc,camera).is_finite()
 
 func _choose() -> Dictionary:
-	var camera := player.camera as Camera3D
 	var best: Dictionary = {}
 	var best_error := INF
-	for npc in _candidates():
-		if not visible_candidate(npc, camera):
-			continue
-		var error := camera.unproject_position(abdomen(npc)).distance_squared_to(overlay.size * 0.5)
+	for npc in people.nearby:
+		var screen := _project_visible(npc,player.camera)
+		var error := screen.distance_squared_to(overlay.size * 0.5)
 		if error < best_error:
 			best = npc
 			best_error = error
+			marker = screen
 	return best
+
+func _reset() -> void:
+	target = {}
+	held = 0.0
+	marker_ready = false
+
+func _track(delta: float) -> void:
+	sample_clock += delta
+	if sample_clock >= SAMPLE_SECONDS:
+		sample_clock = fmod(sample_clock,SAMPLE_SECONDS)
+		var chosen := _choose()
+		if chosen.is_empty():
+			_reset()
+			return
+		if target.is_empty() or chosen.serial != target.serial:
+			# The preceding frame's interval does not belong to the new target.
+			target = chosen
+			held = 0.0
+			marker_ready = true
+			return
+	elif target.is_empty():
+		return
+	else:
+		marker = _project_visible(target,player.camera)
+		if not marker.is_finite():
+			_reset()
+			return
+	held += delta
+	if held >= hold_seconds:
+		_confirm(target)
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(player) or not is_instance_valid(people) or people.walkers.is_empty():
@@ -112,29 +148,10 @@ func _process(delta: float) -> void:
 	if alert_time > 0.0:
 		alert_time = maxf(0.0, alert_time-delta)
 	if not player.locked or player.options_open:
-		target = {}
-		held = 0.0
-		marker_ready = false
+		_reset()
 	else:
-		sample_clock += delta
-		if sample_clock >= SAMPLE_SECONDS:
-			sample_clock = fmod(sample_clock, SAMPLE_SECONDS)
-			var chosen := _choose()
-			if chosen.is_empty() or (not target.is_empty() and chosen.serial != target.serial):
-				held = 0.0
-			target = chosen
-		if not target.is_empty():
-			if visible_candidate(target, player.camera):
-				held += delta
-				var next_pos: Vector2 = player.camera.unproject_position(abdomen(target))
-				marker = marker.lerp(next_pos, minf(1.0, delta*18.0)) if marker_ready else next_pos
-				marker_ready = true
-				if held >= hold_seconds:
-					_confirm(target)
-			else:
-				target = {}
-				held = 0.0
-				marker_ready = false
+		hint_time = maxf(0.0,hint_time-delta)
+		_track(delta)
 	overlay.queue_redraw()
 
 func _confirm(npc: Dictionary) -> void:
@@ -146,35 +163,54 @@ func _confirm(npc: Dictionary) -> void:
 	alert_time = 1.0
 	total += alert_points
 	sound.play()
-	target = {}
-	held = 0.0
-	marker_ready = false
+	hint_time = 0.0
+	_reset()
 
 func _draw_overlay() -> void:
+	if not player.locked or player.options_open:
+		return
 	var center := overlay.size * 0.5
 	var green := Color("#54f58b")
+	var dark := Color("#071019dd")
 	overlay.draw_circle(center, 2.1, Color("#eafff1"))
 	var font := ThemeDB.fallback_font
 	var score := "PUNTOS  %d" % roundi(displayed)
-	overlay.draw_string(font, Vector2(overlay.size.x - 254, 34), score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, green)
+	var origin := Vector2(overlay.size.x - 254, 34)
+	overlay.draw_string_outline(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, 6, dark)
+	overlay.draw_string(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, green)
+	if hint_time > 0.0:
+		var tip := "Mantené la mirada en el objetivo durante 1 segundo"
+		var at := Vector2(0,overlay.size.y-46)
+		overlay.draw_string_outline(font,at,tip,HORIZONTAL_ALIGNMENT_CENTER,overlay.size.x,20,6,dark)
+		overlay.draw_string(font,at,tip,HORIZONTAL_ALIGNMENT_CENTER,overlay.size.x,20,Color.WHITE)
 	if marker_ready and not target.is_empty():
-		var r := 19.0
+		var progress := clampf(held/hold_seconds, 0.0, 1.0)
+		overlay.draw_arc(marker,26,0,TAU,64,dark,7.0,true)
+		if progress > 0:
+			overlay.draw_arc(marker,26,-PI/2,-PI/2+TAU*progress,64,green,4.0,true)
 		for x in [-1, 1]:
 			for y in [-1, 1]:
-				var corner := marker + Vector2(x*r, y*r)
-				overlay.draw_line(corner, corner + Vector2(-x*10,0), green, 2.4)
-				overlay.draw_line(corner, corner + Vector2(0,-y*10), green, 2.4)
-		var progress := clampf(held/hold_seconds, 0.0, 1.0)
-		overlay.draw_arc(marker, 26, -PI/2, -PI/2 + TAU*progress, 32, green, 3.0)
-	if alert_time > 0 and not alert.is_empty():
-		var head := head_position(alert)
-		if not player.camera.is_position_behind(head):
+				var corner := marker + Vector2(x*17,y*17)
+				var bracket := PackedVector2Array([corner+Vector2(-x*9,0),corner,corner+Vector2(0,-y*9)])
+				overlay.draw_polyline(bracket,dark,5.0,true)
+				overlay.draw_polyline(bracket,green,2.5,true)
+	if alert_time > 0 and not alert.is_empty() and not Sight.faded(alert,player.camera.global_position):
+		var head := sight.head_position(alert)
+		if player.camera.is_position_in_frustum(head):
 			var screen: Vector2 = player.camera.unproject_position(head)
-			var age := 1.0-alert_time
-			var opacity := minf(1.0, alert_time*4.0)
-			var bounce := sin(minf(1.0,age*6.0)*PI) * 14.0
-			overlay.draw_string(font, screen+Vector2(-13,-22-bounce), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 48, Color(1,0.16,0.17,opacity))
-			overlay.draw_string(font, screen+Vector2(-38,11-bounce), "+%d" % alert_points, HORIZONTAL_ALIGNMENT_LEFT, -1, 23, Color(0.33,1,0.53,opacity))
+			var opacity := minf(1.0,alert_time*4.0)
+			var red := Color(1,0.16,0.17,opacity)
+			dark.a = opacity
+			# Anchor the actual dot, independent of font baseline and display scale.
+			var dot := screen - Vector2(0,7)
+			overlay.draw_circle(dot,5,dark,true,-1,true)
+			overlay.draw_circle(dot,3,red,true,-1,true)
+			overlay.draw_line(dot-Vector2(0,9),dot-Vector2(0,29),dark,10,true)
+			overlay.draw_line(dot-Vector2(0,11),dot-Vector2(0,27),red,6,true)
+			var bonus := "+%d" % alert_points
+			var at := dot + Vector2(11,-4)
+			overlay.draw_string_outline(font,at,bonus,HORIZONTAL_ALIGNMENT_LEFT,-1,23,5,dark)
+			overlay.draw_string(font,at,bonus,HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color(0.33,1,0.53,opacity))
 
 static func _alert_sound() -> AudioStreamWAV:
 	var stream := AudioStreamWAV.new()
