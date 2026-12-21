@@ -21,17 +21,19 @@ static var session_level := -1
 var config_path := DEFAULT_PATH
 var level := DEFAULT_LEVEL
 var web := OS.has_feature("web")
-var section := "web" if web else "windows"
+var touch_web := web and preload("res://touch_controls.gd").enabled()
+var section := "web_touch" if touch_web else ("web" if web else "windows")
 
 func read_level() -> int:
 	if config_path == DEFAULT_PATH and session_level >= 0:
 		return session_level
+	var fallback := 0 if section == "web_touch" else DEFAULT_LEVEL
 	var config := ConfigFile.new()
 	if config.load(config_path) == OK:
-		var value = config.get_value(section, "quality", DEFAULT_LEVEL)
+		var value = config.get_value(section, "quality", fallback)
 		if typeof(value) == TYPE_INT and value >= 0 and value < LABELS.size():
 			return value
-	return DEFAULT_LEVEL
+	return fallback
 
 func save_level() -> Error:
 	var config := ConfigFile.new()

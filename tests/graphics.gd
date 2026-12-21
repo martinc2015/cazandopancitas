@@ -18,6 +18,10 @@ func run() -> void:
 	graphics.config_path = "user://profile-test-%s.cfg" % OS.get_process_id()
 	var crowd = city.get_node("Peatones")
 	var ok: bool = graphics.read_level() == 2
+	graphics.section = "web_touch"
+	ok = ok and graphics.read_level() == 0
+	graphics.level = 1
+	ok = ok and graphics.save_level() == OK and graphics.read_level() == 1
 	graphics.section = "web"
 	ok = ok and graphics.read_level() == 2
 	graphics.level = 0

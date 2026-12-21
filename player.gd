@@ -178,7 +178,7 @@ func _physics_process(delta: float) -> void:
 		).limit_length(1.0)
 	var desired := transform.basis * Vector3(axis.x, 0.0, axis.y)
 	crouching = locked and not touch_mode and (Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C))
-	var speed := 3.25 if touch_mode else (2.4 if crouching else (6.4 if Input.is_physical_key_pressed(KEY_SHIFT) else 4.1))
+	var speed := 1.65 if touch_mode else (2.4 if crouching else (6.4 if Input.is_physical_key_pressed(KEY_SHIFT) else 4.1))
 	head.position.y = lerpf(head.position.y, 1.12 if crouching else 1.68, 1.0 - exp(-delta * 14.0))
 	velocity.x = move_toward(velocity.x, desired.x * speed, delta * 20.0)
 	velocity.z = move_toward(velocity.z, desired.z * speed, delta * 20.0)

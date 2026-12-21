@@ -135,6 +135,9 @@ func _close_options() -> void:
 		_resume()
 
 func _return_to_menu() -> void:
+	var music := get_parent().get_parent().get_node_or_null("Musica") as AudioStreamPlayer
+	if music:
+		music.stop()
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://main_menu.tscn")
 

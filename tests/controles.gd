@@ -158,4 +158,6 @@ func run() -> void:
 	await frames(3)
 	check(not paused and current_scene.has_node("Jugar"), "Esc debe ignorarse en portada")
 	print("ESC EN PORTADA: ", "OK" if failures == 0 else "ERROR")
+	# Let the dummy audio mixer retire the Ogg stream after leaving the city.
+	await create_timer(0.16).timeout
 	quit(0 if failures == 0 else 1)

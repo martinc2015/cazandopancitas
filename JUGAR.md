@@ -27,7 +27,7 @@ Durante la partida suena *Paseo*, una pieza instrumental original de piano eléc
 
 Mantené **Ctrl** (o **C**) para agacharte. En web usá **C** si Ctrl + W está reservado por el navegador.
 
-**Espacio** salta. En el celu caminás automáticamente: arrastrá un dedo para mirar y cambiar de dirección.
+**Espacio** salta. En el celu caminás despacio automáticamente (calidad Baja de inicio): arrastrá un dedo para mirar y cambiar de dirección.
 
 F2 abre las opciones y libera el ratón. Elegí Bajo, Medio o Alto con un clic o con las teclas 1, 2 y 3. Para cerrar las opciones, usá Esc o Volver. El perfil inicial es Alto. Los cambios se aplican al instante y cada plataforma guarda su preferencia. En el navegador la persistencia requiere almacenamiento local.
 
