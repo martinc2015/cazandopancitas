@@ -14,6 +14,7 @@ var footer: Label
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if OS.has_feature("web") and Touch.enabled():
+		Engine.max_fps = 60
 		get_window().content_scale_size = Vector2i(720, 640)
 		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	var backdrop := ColorRect.new()

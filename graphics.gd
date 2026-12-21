@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Mobile := preload("res://mobile_quality.gd")
+const MOBILE_SCALE := [0.61, 0.77, 0.92]
 const LABELS := ["Bajo", "Medio", "Alto"]
 enum Field { ATLAS, SHADOW_RANGE, CASCADES, AMBIENT, LAMP_RANGE, MSAA, MIP_BIAS, LOD }
 # Shadow atlas, range, cascades, ambient energy, lamp range, MSAA, mip bias,
@@ -23,15 +25,45 @@ var level := DEFAULT_LEVEL
 var web := OS.has_feature("web")
 var touch_web := web and preload("res://touch_controls.gd").enabled()
 var section := "web_touch" if touch_web else ("web" if web else "windows")
+var mobile_auto := true
+var mobile_economy := false
+var mobile_start := 1
+var mobile_ceiling := 3
+
+func _init() -> void:
+	if touch_web:
+		var cores := int(JavaScriptBridge.eval("Number(navigator.hardwareConcurrency)||0"))
+		var ram := float(JavaScriptBridge.eval("Number(navigator.deviceMemory)||0"))
+		mobile_start = Mobile.start_tier(cores, ram)
+		mobile_ceiling = mobile_start if ram > 0.0 else 3
+
+func enable_mobile_auto() -> Error:
+	mobile_auto = true
+	mobile_economy = mobile_start == 0
+	level = maxi(0,mobile_start - 1)
+	var config := ConfigFile.new()
+	config.load(config_path)
+	config.set_value(section,"quality",-1)
+	session_level = -1
+	return config.save(config_path)
+
+func effective_label() -> String:
+	return "Muy bajo" if touch_web and mobile_economy else LABELS[level]
 
 func read_level() -> int:
 	if config_path == DEFAULT_PATH and session_level >= 0:
 		return session_level
-	var fallback := 0 if section == "web_touch" else DEFAULT_LEVEL
+	var fallback := maxi(0,mobile_start-1) if section == "web_touch" else DEFAULT_LEVEL
+	if section == "web_touch":
+		mobile_auto = true
+		mobile_economy = mobile_start == 0
 	var config := ConfigFile.new()
 	if config.load(config_path) == OK:
-		var value = config.get_value(section, "quality", fallback)
+		var value = config.get_value(section, "quality", -1)
 		if typeof(value) == TYPE_INT and value >= 0 and value < LABELS.size():
+			if section == "web_touch":
+				mobile_auto = false
+				mobile_economy = false
 			return value
 	return fallback
 
@@ -49,6 +81,9 @@ func apply(city, quality: int) -> void:
 	var settings: Array = (WEB if web else WINDOWS)[level]
 	var viewport: Viewport = city.get_viewport()
 	viewport.msaa_3d = settings[Field.MSAA]
+	if touch_web:
+		viewport.scaling_3d_scale = 0.48 if mobile_economy else MOBILE_SCALE[level]
+		viewport.msaa_3d = Viewport.MSAA_2X if level == 2 else Viewport.MSAA_DISABLED
 	var advanced := not web and RenderingServer.get_current_rendering_method() == "forward_plus"
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if advanced and level == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
 	city.environment.ssao_enabled = advanced and level == 2
@@ -65,6 +100,8 @@ func apply(city, quality: int) -> void:
 		city.sun.directional_shadow_mode = settings[Field.CASCADES]
 	var crowd = city.get_node("Peatones")
 	crowd.lod_distances = settings[Field.LOD]
+	if touch_web and mobile_economy:
+		crowd.lod_distances = Vector3(3.2, 8.5, 27.0)
 	crowd.shared_material.set_shader_parameter("mip_bias", settings[Field.MIP_BIAS])
 	var fine := not web and level == 2 and OS.has_feature("windows")
 	crowd.shared_material.set_shader_parameter("fine_detail", fine)

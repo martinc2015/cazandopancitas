@@ -2,6 +2,8 @@ extends Node3D
 
 const Graphics := preload("res://graphics.gd")
 var graphics := Graphics.new()
+var mobile_quality: Graphics.Mobile
+var mobile_frame_us := 0
 var sun: DirectionalLight3D
 var environment: Environment
 var lamps: Array[OmniLight3D] = []
@@ -22,6 +24,16 @@ var rng := RandomNumberGenerator.new()
 var player: CharacterBody3D
 var sight_bodies := {}
 var pedestrian_paths := preload("res://pedestrian_paths.gd").new()
+
+func _process(_delta: float) -> void:
+	if mobile_quality == null or not is_instance_valid(player):
+		return
+	var now := Time.get_ticks_usec()
+	var dt := float(now-mobile_frame_us)/1000000.0
+	mobile_frame_us = now
+	if player.locked and mobile_quality.update_frame(dt):
+		graphics.mobile_economy = mobile_quality.tier == 0
+		graphics.apply(self, maxi(0,mobile_quality.tier - 1))
 
 func _web_loading(stage: String) -> void:
 	if OS.has_feature("web"):
@@ -62,6 +74,14 @@ func _ready() -> void:
 		else:
 			people.setup(player)
 	graphics.apply(self, graphics.read_level())
+	if graphics.touch_web and graphics.mobile_auto:
+		mobile_quality = Graphics.Mobile.new()
+		mobile_quality.ceiling = graphics.mobile_ceiling
+		mobile_quality.tier = graphics.mobile_start
+		mobile_frame_us = Time.get_ticks_usec()
+		set_process(true)
+	else:
+		set_process(false)
 	var hud := Splash.new()
 	hud.name = "Pausa"
 	add_child(hud)

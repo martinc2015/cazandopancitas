@@ -5,6 +5,7 @@ signal quality_changed(index: int)
 signal closed
 var choices: Array[Button] = []
 var status: Label
+var automatic: Button
 var graphics: Graphics
 
 func _init(settings: Graphics) -> void:
@@ -36,6 +37,14 @@ func _init(settings: Graphics) -> void:
 		button.pressed.connect(select_level.bind(i))
 		row.add_child(button)
 		choices.append(button)
+	if graphics.touch_web:
+		automatic = Button.new()
+		automatic.text = "Auto"
+		automatic.custom_minimum_size = Vector2(116,52)
+		automatic.toggle_mode = true
+		automatic.button_group = group
+		automatic.pressed.connect(select_auto)
+		row.add_child(automatic)
 	status = option_label(box, "", 16, Color("#d3e5e9"))
 	var resume := Button.new()
 	resume.text = "Volver   ·   Esc"
@@ -55,7 +64,15 @@ func option_label(parent: Control, text: String, size: int, color: Color) -> Lab
 	parent.add_child(label)
 	return label
 
+func select_auto() -> void:
+	graphics.enable_mobile_auto()
+	automatic.button_pressed = true
+	status.text = "Auto: " + graphics.effective_label()
+
 func select_level(index: int) -> void:
+	if graphics.touch_web:
+		graphics.mobile_auto = false
+		graphics.mobile_economy = false
 	graphics.level = index
 	quality_changed.emit(index)
 	choices[index].button_pressed = true
@@ -64,6 +81,11 @@ func select_level(index: int) -> void:
 
 func open() -> void:
 	show()
+	if automatic and graphics.mobile_auto:
+		automatic.button_pressed = true
+		automatic.grab_focus()
+		status.text = "Auto: " + graphics.effective_label()
+		return
 	choices[graphics.level].button_pressed = true
 	choices[graphics.level].grab_focus()
 	status.text = "Perfil activo · %s" % graphics.LABELS[graphics.level]
