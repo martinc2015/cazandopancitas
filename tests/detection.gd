@@ -91,6 +91,18 @@ func run() -> void:
 	player.rotation.y = PI
 	await physics_frame
 	check(detector.visible_candidate(sample,player.camera), "Frente visible a cuatro metros")
+	var expanded := false
+	for i in range(1,41):
+		sample.render_pos.x = i * 0.035
+		detector.configure_input(false)
+		if not detector.visible_candidate(sample,player.camera):
+			detector.configure_input(true)
+			if detector.visible_candidate(sample,player.camera):
+				expanded = true
+				break
+	check(expanded, "Margen tactil mas amplio para el mismo objetivo")
+	sample.render_pos.x = 0.0
+	detector.configure_input(false)
 	sample.yaw = PI
 	check(not detector.visible_candidate(sample,player.camera), "Espalda excluida")
 	sample.yaw = 0.0
@@ -203,6 +215,29 @@ func run() -> void:
 	check(detector.total == 1400 and not detector.sound.playing,"No repite al mantener la mirada")
 	check_combinations(detector, sample)
 	await settle_audio(detector.sound)
+	detector.configure_input(true)
+	var touch_npc := sample.duplicate()
+	touch_npc.serial = 30000
+	touch_npc.render_pos = Vector2.ZERO
+	crowd.nearby.clear()
+	crowd.nearby.append(touch_npc)
+	blocker.render_pos = Vector2(0,-2)
+	crowd.nearby.append(blocker)
+	var mobile_total: int = detector.total
+	var mobile_sounds: int = finished[0]
+	detector._process(0.8)
+	check(detector.total == mobile_total and not detector.sound.playing, "Tactil no detecta a traves de peatones")
+	blocker.render_pos = Vector2(0,1)
+	detector._process(0.06)
+	detector._process(0.64)
+	check(detector.total == mobile_total and not detector.sound.playing, "Tactil: sin puntuar antes de 0.65 s")
+	# Add a slightly larger tick so binary rounding cannot put us under 0.65.
+	detector._process(0.011)
+	check(detector.total == mobile_total + 700 and detector.sound.playing, "Tactil: puntua a los 0.65 s")
+	await settle_audio(detector.sound)
+	detector._process(0.70)
+	check(detector.total == mobile_total + 700 and finished[0] == mobile_sounds + 1, "Tactil: una deteccion por peaton")
+	print("TOUCH: wider aim, 0.65 s, occlusion and dedup OK")
 	print("Detección: ", "OK" if failures == 0 else "%d fallos" % failures)
 	quit(0 if failures == 0 else 1)
 

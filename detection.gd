@@ -4,8 +4,10 @@ const Sight := preload("res://pedestrian_sight.gd")
 const HINT_PATH := "user://gaze_hint_seen"
 const MAX_DISTANCE := 15.0
 const HOLD_SECONDS := 1.0
+const TOUCH_HOLD_SECONDS := 0.65
 const SAMPLE_SECONDS := 0.05
 const AIM_RADIUS_PX := 90.0
+const TOUCH_AIM_RADIUS_PX := 112.0
 const BASE_POINTS := 100
 const FLAT_BONUS := 50
 const ABS_BONUS := 150
@@ -17,6 +19,7 @@ static var cues: Array[AudioStreamWAV] = []
 
 var max_distance := MAX_DISTANCE
 var hold_seconds := HOLD_SECONDS
+var aim_radius_px := AIM_RADIUS_PX
 var points := {"base": BASE_POINTS, "flat": FLAT_BONUS, "abs": ABS_BONUS,
 	"piercing": PIERCING_BONUS, "tattoo": TATTOO_BONUS}
 var player: CharacterBody3D
@@ -42,12 +45,17 @@ var sound: AudioStreamPlayer
 
 func setup(the_player: CharacterBody3D, the_people: Node3D) -> void:
 	player = the_player
+	configure_input(player.touch_mode)
 	people = the_people
 	sight = Sight.new(people)
 	ray.exclude = [player.get_rid()]
 	ray.hit_from_inside = true
 	hint_pending = DisplayServer.get_name() != "headless" and not FileAccess.file_exists(HINT_PATH)
 	player.state_changed.connect(_control_changed)
+
+func configure_input(touch: bool) -> void:
+	hold_seconds = TOUCH_HOLD_SECONDS if touch else HOLD_SECONDS
+	aim_radius_px = TOUCH_AIM_RADIUS_PX if touch else AIM_RADIUS_PX
 
 func _control_changed(locked: bool) -> void:
 	visible = locked
@@ -102,7 +110,7 @@ func _project_visible(npc: Dictionary, camera: Camera3D) -> Vector2:
 		return Vector2.INF
 	var screen := camera.unproject_position(belly)
 	var error := screen.distance_squared_to(overlay.size * 0.5)
-	if error > AIM_RADIUS_PX * AIM_RADIUS_PX:
+	if error > aim_radius_px * aim_radius_px:
 		return Vector2.INF
 	ray.from = eye
 	ray.to = belly
@@ -197,7 +205,7 @@ func _draw_overlay() -> void:
 	overlay.draw_string_outline(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, 6, dark)
 	overlay.draw_string(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, green)
 	if hint_time > 0.0:
-		var tip := "Mantené la mirada en el objetivo durante 1 segundo"
+		var tip := "Apuntá al objetivo un instante" if player.touch_mode else "Mantené la mirada en el objetivo durante 1 segundo"
 		var at := Vector2(0,overlay.size.y-46)
 		overlay.draw_string_outline(font,at,tip,HORIZONTAL_ALIGNMENT_CENTER,overlay.size.x,20,6,dark)
 		overlay.draw_string(font,at,tip,HORIZONTAL_ALIGNMENT_CENTER,overlay.size.x,20,Color.WHITE)
