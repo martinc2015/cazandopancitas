@@ -56,3 +56,6 @@ func apply(city, quality: int) -> void:
 	var crowd = city.get_node("Peatones")
 	crowd.lod_distances = settings[Field.LOD]
 	crowd.shared_material.set_shader_parameter("mip_bias", settings[Field.MIP_BIAS])
+	var fine := not web and level == 2 and OS.has_feature("windows")
+	crowd.shared_material.set_shader_parameter("fine_detail", fine)
+	crowd.shared_material.set_shader_parameter("relief", load("res://assets/peatones/relieve.webp") if fine else null)

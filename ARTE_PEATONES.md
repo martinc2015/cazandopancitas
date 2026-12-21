@@ -42,3 +42,28 @@ Los .gltf y .bin generados se conservan en la carpeta externa. Para probar dos e
 10. Corrección del orden de los índices en los dos niveles simplificados.
 
 Los niveles simplificados se diseñaron para su distancia de uso. Al ampliarlos se aprecian pérdidas en bordes de ropa, ojos y cabello. En algunas poses pueden cruzarse manos y prendas.
+
+## Revisión de peatones 1.011
+
+Las veinte mallas cercanas guardan en CUSTOM0 el desplazamiento de párpados y pestañas. El generador usa los [objetivos de expresión de MPFB](https://github.com/makehumancommunity/mpfb2/tree/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/expression/units) de la misma revisión que el rig. Los archivos intermedios *-blink.raw deben permanecer junto a los glTF durante la importación.
+
+El ciclo de marcha usa cinemática inversa de dos segmentos y plantado del pie. La cadencia depende de la velocidad de la ruta y del largo de zancada ajustado por la escala. El movimiento de manos y hombros se desfasa respecto de la pelvis. La corrección de altura usa los dos pesos dominantes de cada vértice del calzado en las 32 muestras. Entre muestras se interpolan las matrices.
+
+En Windows Alto el shader reconstruye la base tangente de la superficie animada y lee relieve.webp. Los canales rojo y verde codifican relieve y el azul guarda contraste local. Se aprovechan los mapas normales de las prendas que los incluyen. La versión web excluye esta textura y conserva los tres LOD. La joyería y la tinta siguen siendo efectos de material en coordenadas de reposo.
+
+La galería admite los argumentos de usuario CARPETA review con render. Congela el reloj en 2,35 segundos. Se pueden añadir los nombres de las vistas para repetir una comparación. La cámara y el tiempo son constantes, aunque el cambio en la cadencia modifica la pose.
+
+| Iteración | Vista | Cambio |
+|---|---|---|
+| 1 | eyes | Iris, pupila y brillo corneal |
+| 2 | face | Comisuras, cejas y parpadeo |
+| 3 | hair | Brillo de mechones y movimiento de puntas |
+| 4 | hand | Flexión individual desde los nudillos |
+| 5 | fit | Separación de brazos, holgura de prendas y puños |
+| 6 | cloth | Trama, contraste y relieve de pliegues |
+| 7 | shoe, face | Sombreado de piel, cuero y suelas |
+| 8 | torso | Ombligo, abdomen, joyas y tinta |
+| 9 | stride | Rodillas, talón y despegue de la punta |
+| 10 | walk | Contrarrotación, postura, mirada y cadencia |
+
+La distancia mínima entre vértices de la mano y la ropa del torso es una comprobación parcial. No garantiza ausencia de cruces entre triángulos, mangas o niveles simplificados.

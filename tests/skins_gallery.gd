@@ -14,6 +14,19 @@ const CASES := [
 	["10-lod",[2,5,8],.87,2.05,-.44],
 ]
 
+const REVIEW := [
+	["face",[0,1],1.622,.325,0.0],
+	["eyes",[0],1.64,.148,0.0],
+	["hair",[2,4,9],1.61,.55,-.53],
+	["hand",[0],.826,.36,-.02],
+	["fit",[3,8,13],.986,1.33,-.37],
+	["cloth",[1,3],1.18,.93,-.24],
+	["shoe",[0,3],.153,.48,-.65],
+	["torso",[0,2,4],1.086,.64,.0],
+	["stride",[0,1,8],.88,1.97,1.32],
+	["walk",[0,4,10],.88,1.97,-.35],
+]
+
 func _initialize() -> void:
 	call_deferred("run")
 
@@ -35,6 +48,11 @@ func run() -> void:
 		if not is_instance_valid(near_mesh) or not is_instance_valid(mid_mesh) or not is_instance_valid(far_mesh):
 			push_error("Falta el mesh horneado para %d" % style)
 			crowd.free()
+			quit(1)
+			return
+		var morph: PackedFloat32Array = near_mesh.surface_get_arrays(0)[Mesh.ARRAY_CUSTOM0]
+		if morph.size() != near_mesh.surface_get_array_len(0)*3 or Array(morph).min() > -.001:
+			push_error("Falta el parpadeo del perfil %d" % style)
 			quit(1)
 			return
 		var n := near_mesh.surface_get_array_index_len(0)/3
@@ -90,7 +108,19 @@ func run() -> void:
 	if DisplayServer.get_name() == "headless" or args.is_empty():
 		quit(0)
 		return
-	await gallery(catalog, shared, args[0])
+	if args.has("review"):
+		# Use the same clock for every revision, including subtle facial motion.
+		var frozen := Shader.new()
+		frozen.code = shared.shader.code.replace("TIME", "2.35")
+		shared.shader = frozen
+		shared.set_shader_parameter("mip_bias", -.35)
+		shared.set_shader_parameter("fine_detail", true)
+		shared.set_shader_parameter("relief", load("res://assets/peatones/relieve.webp"))
+		root.msaa_3d = Viewport.MSAA_4X
+		var selected := REVIEW.filter(func(c): return args.size()==2 or args.has(c[0]))
+		await gallery(catalog, shared, args[0], selected)
+	else:
+		await gallery(catalog, shared, args[0])
 	quit(0)
 
 func gallery(catalog: Array, material: Material, folder: String, cases := CASES) -> void:
@@ -120,13 +150,13 @@ func gallery(catalog: Array, material: Material, folder: String, cases := CASES)
 	var actors := Node3D.new()
 	world.add_child(actors)
 	for scene in cases:
-		for level in [0,1,2]:
+		for level in ([0] if OS.get_cmdline_user_args().has("review") else [0,1,2]):
 			for n in actors.get_children():
 				n.free()
 			var styles: Array = scene[1]
 			var zoom: float = scene[3]
 			var view: float = scene[2]
-			var focus_x := 0.28 if scene[0] == "04-manos" else 0.0
+			var focus_x := 0.28 if scene[0] in ["04-manos","hand"] else 0.0
 			for i in range(styles.size()):
 				var model := MultiMeshInstance3D.new()
 				var batch := MultiMesh.new()
@@ -134,13 +164,13 @@ func gallery(catalog: Array, material: Material, folder: String, cases := CASES)
 				batch.use_custom_data = true
 				batch.mesh = catalog[styles[i]][level]
 				batch.instance_count = 1
-				var marks: float = [5.0,26.0,15.0][i%3] if scene[0] == "08-piercing-tatuaje" else 0.0
+				var marks: float = [5.0,26.0,15.0][i%3] if scene[0] in ["08-piercing-tatuaje","torso"] else 0.0
 				batch.set_instance_custom_data(0,Color(float(i)*.20,.73,.14,marks/32.0))
 				batch.set_instance_transform(0,Transform3D.IDENTITY)
 				model.multimesh = batch
 				model.material_override = material
 				actors.add_child(model)
-				model.position.x = (float(i)-float(styles.size()-1)/2.0)*maxf(zoom*.48,.36 if scene[0].begins_with("08") else .30)
+				model.position.x = (float(i)-float(styles.size()-1)/2.0)*maxf(zoom*.48,.36 if scene[0].begins_with("08") or scene[0]=="torso" else (.245 if scene[0]=="face" else .30))
 				model.rotation.y = scene[4]
 			cam.size = zoom
 			var distance: float = [2.5,28.0,13.0][level]

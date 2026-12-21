@@ -72,7 +72,7 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 			"tall":rng.randf_range(0.92,1.07) * (0.98 if appearance.presentation == "mujer" else 1.03),
 			"wide":rng.randf_range(0.94,1.09)},true)
 		route.merge(marks,true)
-		route.gait = Color(rng.randf(),route.speed/1.75,rng.randf(),float(marks.adornment)/32.0)
+		route.gait = Color(rng.randf(),route.speed/(1.23*route.wide),rng.randf(),float(marks.adornment)/32.0)
 		walkers.append(route)
 
 # Draw from independent paired lanes, with longitudinal spacing inside a lane

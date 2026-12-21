@@ -3,7 +3,7 @@
 import json, re, sys, subprocess, functools
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter
 from scipy.spatial.transform import Rotation
 from scipy.spatial import cKDTree
 
@@ -75,6 +75,7 @@ bones = ["pelvis", "spine", "head"] + [
     for k in ["thigh", "calf", "foot", "upperarm", "lowerarm", "hand"]
 ]
 parents = [-1, 0, 1, 0, 3, 4, 1, 6, 7, 0, 9, 10, 1, 12, 13]
+finger_weights = np.zeros((len(base), 5))
 weights = np.zeros((len(base), len(bones)))
 for name, values in json.load(
     open(fetch("w.json", repo + "rigs/standard/weights.game_engine.json"))
@@ -88,11 +89,38 @@ for name, values in json.load(
     if name.startswith("ball"):
         name = "foot" + name[-2:]
     if name not in bones:
+        digit = ["thumb", "index", "middle", "ring", "pinky"].index(name.split("_")[0])
+        for vertex, amount in values:
+            finger_weights[vertex, digit] += amount
         name = "hand" + name[-2:]
     i, v = np.array(values).T
     weights[i.astype(int), bones.index(name)] += v
 atlas = Image.new("RGBA", (4096, 4096))
 tiles = {}
+# Windows High only. Red/green store tangent slopes and blue stores local contrast.
+relief = Image.new("RGB", atlas.size, (128, 128, 128))
+
+
+def surface_detail(path, img):
+    value = img.convert("L")
+    detail = ImageChops.subtract(
+        value, value.filter(ImageFilter.GaussianBlur(2)), 0.6, 128
+    )
+    normal = path.with_name(path.name.replace("_diffuse.png", "_normal.png"))
+    if normal != path and normal.exists():
+        x, y, _ = (
+            Image.open(normal)
+            .convert("RGB")
+            .resize(img.size, Image.Resampling.LANCZOS)
+            .split()
+        )
+    else:
+        dy, dx = np.gradient(np.asarray(value, dtype=float))
+        x, y = [
+            Image.fromarray(np.clip(128 - 1.3 * d, 65, 191).astype("uint8"))
+            for d in (dx, dy)
+        ]
+    return Image.merge("RGB", (x, y, detail))
 
 
 def texture(path, size):
@@ -119,6 +147,9 @@ def texture(path, size):
                 )
                 occ = Image.blend(Image.new("RGB", img.size, "white"), occ, 0.72)
                 img = ImageChops.multiply(img, occ.convert("RGBA"))
+            if "clothes" in path.parts or "skins" in path.parts:
+                relief.paste(surface_detail(path, img), (x, y))
+                img = img.filter(ImageFilter.UnsharpMask(1.25, 53, 4))
             atlas.paste(img, (x, y))
             tiles[path] = (x, y, size)
             return tiles[path]
@@ -161,47 +192,147 @@ def attachment(name, v):
     return np.array(vs), u, f, np.array(ws), deleted, tex
 
 
-def walk(pivots):
+def leg_pose(pivots, pelvis, side, cycle, stride):
+    """Two-link IK with a planted stance, toe-off and heel landing."""
+    hip = 3 if side == 1 else 9
+    a, b, c = pivots[hip : hip + 3]
+    origin = pelvis[:3, :3] @ a + pelvis[:3, 3]
+    stance = 0.56
+    reach = stride * stance * 0.5
+    if cycle < stance:
+        z = reach - stride * cycle
+        lift = 0.0
+        pitch = (
+            -11 * max(0, 1 - cycle / 0.09) ** 2
+            + 21 * max(0, (cycle - 0.42) / 0.14) ** 2
+        )
+    else:
+        u = (cycle - stance) / (1 - stance)
+        z = -reach + stride * (u * u * (3 - 2 * u) - (1 - stance) * u)
+        lift = 0.077 * np.sin(np.pi * u) ** 2 * (1.25 - 0.6 * u)
+        pitch = 5 + 16 * np.cos(np.pi * u) + 18 * np.sin(2 * np.pi * u)
+    foot = Rotation.from_euler("x", pitch, degrees=True).as_matrix()
+    contact = np.array([c[0], 0, 0.18 if pitch > 0 else -0.032])
+    height = -(foot @ (contact - c))[1] + lift
+    goal = np.array([0.066 * side, height, c[2] + z])
+    along = goal - origin
+    upper, lower = np.linalg.norm(b - a), np.linalg.norm(c - b)
+    length = min(np.linalg.norm(along), upper + lower - 0.001)
+    along /= np.linalg.norm(along)
+    forward = np.array([side * 0.069, 0, 1.0])
+    forward -= along * np.dot(along, forward)
+    forward /= np.linalg.norm(forward)
+    d = (upper**2 - lower**2 + length**2) / (2 * length)
+    knee = origin + along * d + forward * np.sqrt(max(0, upper**2 - d * d))
+    end = origin + along * length
+
+    def transform(start, point, rot):
+        m = np.eye(4)
+        m[:3, :3] = rot
+        m[:3, 3] = point - rot @ start
+        return m
+
+    def align(rest, pose):
+        axis = np.cross(rest, pose)
+        return Rotation.from_quat(
+            [*axis, np.linalg.norm(rest) * np.linalg.norm(pose) + rest @ pose]
+        ).as_matrix()
+
+    return [
+        transform(a, origin, align(b - a, knee - origin)),
+        transform(b, knee, align(c - b, end - knee)),
+        transform(c, end, foot),
+    ]
+
+
+def walk(pivots, style):
+    # Consistent variations in upper body posture and opposing arm swing.
+    older = style in (10, 11)
+    energy = 0.78 if older else 0.91 + 0.12 * np.sin(style * 1.83)
+    lean = 5.0 if older else 1.9 + 1.45 * np.cos(style * 1.23)
+    lag = 0.12 + 0.08 * np.cos(style * 0.9)
     frames = []
-    for t in np.arange(32) * np.pi / 16:
+    for step in range(32):
+        phase = step / 32.0
+        t = 2 * np.pi * (phase + 0.25)
+        turn = 5.4 * np.sin(t - lag)
+        roll = 2.5 * np.cos(t - 0.27)
         rot = [
-            (0, 5 * np.sin(t), 3 * np.cos(t)),
-            (2, -11 * np.sin(t), -4 * np.cos(t)),
-            (-2, 4 * np.sin(t), np.cos(t)),
+            (0, -turn, roll),
+            (
+                lean + 0.65 * np.cos(2 * t),
+                turn + 5 * energy * np.sin(t - 0.29),
+                -1.38 * roll,
+            ),
+            (
+                -lean * 0.82 - 0.52 * np.cos(2 * t - 0.4),
+                -4.3 * energy * np.sin(t - 0.29),
+                0.28 * roll,
+            ),
         ]
-        for a in [t, t + np.pi]:
-            s = np.sin(a)
-            bend = max(0, np.cos(a)) ** 2
+        spread = (1.7 if style in [6, 8, 14, 18] else 0.65) if style % 2 == 0 else -0.9
+        for side in [1, -1]:
+            swing = side * np.sin(t - lag) * energy
+            elbow = side * np.sin(t - lag - 0.48)
             rot.extend(
-                [
-                    (-21 * s - 13 * bend, 0, (-6 if a == t else 6)),
-                    (6 + 42 * bend + 9 * max(0, -np.cos(a)) ** 4, 0, 0),
-                    (-6 - 24 * bend, 0, 0),
-                    (20 * s + 11, 0, (-3 if a == t else 3)),
-                    (14 + 6 * s, 0, 0),
-                    (0, 0, 0),
+                [None] * 3
+                + [
+                    (
+                        16.5 * swing + 9,
+                        side * (2.5 - 3 * swing),
+                        side * (spread - 1.45 + 1.2 * swing * swing),
+                    ),
+                    (15 + 8 * elbow - 2.5 * np.cos(2 * t), 0, 0),
+                    (
+                        -4 + 4 * side * np.sin(t - 0.83),
+                        side * (7 + 3 * elbow),
+                        side * 2.5,
+                    ),
                 ]
             )
+
         mats = []
         for i, r in enumerate(rot):
+            if i in (3, 9):
+                side = 1 if i == 3 else -1
+                mats.extend(
+                    leg_pose(
+                        pivots,
+                        mats[0],
+                        side,
+                        (phase + (0 if side == 1 else 0.5)) % 1.0,
+                        1.23,
+                    )
+                )
+            if r is None:
+                continue
             m = np.eye(4)
             m[:3, :3] = Rotation.from_euler("xyz", r, degrees=True).as_matrix()
             m[:3, 3] = pivots[i] - m[:3, :3] @ pivots[i]
             if i == 0:
-                m[:3, 3] += [0.026 * np.cos(t), 0.018 * np.cos(2 * t), 0]
+                m[:3, 3] += [
+                    0.024 * np.sin(phase * 2 * np.pi),
+                    -0.035 - 0.022 * np.cos(phase * 4 * np.pi),
+                    0,
+                ]
             else:
                 m = mats[parents[i]] @ m
             mats.append(m)
-        # Ground the lower foot using heel and toe contact points.
-        floor = min(
-            (mats[j] @ np.array([pivots[j, 0], 0, z, 1]))[1]
-            for j in [5, 11]
-            for z in [-0.032, 0.18]
-        )
-        for m in mats:
-            m[1, 3] -= floor
         frames.append(np.array(mats)[:, :3])
     return np.array(frames, dtype="f")
+
+
+@cache
+def expression(race, name):
+    filename = name + ".target.gz"
+    path = fetch(
+        race + "-" + filename,
+        repo + "targets/expression/units/" + race + "/" + filename,
+    )
+    rows = np.loadtxt(path)
+    delta = np.zeros_like(base)
+    delta[rows[:, 0].astype(int)] = rows[:, 1:]
+    return delta
 
 
 def model(i):
@@ -213,6 +344,16 @@ def model(i):
     v = base + target(f"{race}-{sex}-{age}")
     if i in [3, 8, 13, 14, 18]:
         v += 0.52 * target(f"universal-{sex}-young-averagemuscle-maxweight")
+
+    # Resting expression and asymmetric brow height are constant per adult.
+    smile = [0.57, 0.31, 0.09, 0.23, 0.43, 0.16, 0.33, 0.07, 0.41, 0.19][i % 10]
+    v += smile * expression(race, "mouth-corner-puller")
+    v += 0.23 * expression(race, "eyebrows-left-up") + 0.14 * expression(
+        race, "eyebrows-right-up"
+    )
+    blink = expression(race, "eye-left-closure") + expression(race, "eye-right-closure")
+    lashes = attachment("eyelashes01", v + blink)[0] - attachment("eyelashes01", v)[0]
+    deltas = []
 
     def center(g):
         return v[list(groups["joint-" + g])].mean(0)
@@ -319,22 +460,46 @@ def model(i):
             ]
         pos = (pos - origin) * scale
         if k == 0:
-            # Close the fingers slightly towards the palm.
-            for sign, j in [(1, 8), (-1, 14)]:
-                hand = (piv[j] - origin) * scale
-                reach = np.clip((hand[1] - pos[:, 1]) / 0.13, 0, 1) * w[:, j]
-                pos[:, 0] -= sign * 0.026 * reach**2
-                pos[:, 2] += (hand[2] + 0.025 - pos[:, 2]) * 0.44 * reach
+            # Finger flexion around the actual knuckles after lowering the arm.
+            for sign, j, side in [(1, 6, "l"), (-1, 12, "r")]:
+                lower = Rotation.from_euler("z", -sign * 26, degrees=True)
+                for digit, angle in enumerate([15, 20, 27, 32, 36]):
+                    ids = (finger_weights[:, digit] > 0.001) & (pos[:, 0] * sign > 0)
+                    knuckle = center(f"{side}-finger-{digit+1}-1")
+                    pivot = (lower.apply(knuckle - piv[j]) + piv[j] - origin) * scale
+                    local = pos[ids] - pivot
+                    amount = finger_weights[ids, digit, None]
+                    if digit == 0:
+                        bend = Rotation.from_euler(
+                            "xy", [angle, sign * 18], degrees=True
+                        )
+                        pos[ids] += amount * (bend.apply(local) - local)
+                    else:
+                        length = np.linalg.norm(local, axis=1)
+                        curl = np.radians(angle) * np.clip(length / 0.074, 0, 1)
+                        axis = np.array([0, -0.62, -0.785]) * sign
+                        bent = Rotation.from_rotvec(curl[:, None] * axis).apply(local)
+                        pos[ids] += amount * (bent - local)
             if "sportsuit" in garment:
                 h = pos[f[:, :, 0], 1].mean(1)
                 f = f[
                     (h > 0.928) | (h < 0.04) | (abs(pos[f[:, :, 0], 0].mean(1)) > 0.221)
                 ]
+        if k == 1:
+            # Allow room at side seams and cuffs without moving the neckline.
+            waist = np.clip(1.0 - np.abs(pos[:, 1] - 0.965) / 0.145, 0, 1)
+            core = 1.0 - np.clip(w[:, 6:9].sum(1) + w[:, 12:15].sum(1), 0, 1)
+            pos[:, 0] *= 1.0 + 0.024 * waist * core
+            pos[:, 2] += (pos[:, 2] - 0.04) * 0.045 * waist * core
+            if "elegantsuit" in garment and sex == "female":
+                hem = np.clip((0.83 - pos[:, 1]) / 0.27, 0, 1)
+                pos[:, 2] += (pos[:, 2] - 0.04) * 0.12 * hem
+                pos[:, 0] *= 1.0 + 0.045 * hem
         if k == 2 and "elegant" not in garment:
             # Tuck the upper sock under the trouser leg.
-            cuff = np.clip((pos[:, 1] - 0.085) / 0.075, 0, 1)
-            pos[:, 0] += (np.sign(pos[:, 0]) * 0.175 - pos[:, 0]) * 0.42 * cuff
-            pos[:, 2] += (0.033 - pos[:, 2]) * 0.46 * cuff
+            cuff = np.clip((pos[:, 1] - 0.078) / 0.044, 0, 1)
+            pos[:, 0] += (np.sign(pos[:, 0]) * 0.175 - pos[:, 0]) * 0.52 * cuff
+            pos[:, 2] += (0.033 - pos[:, 2]) * 0.55 * cuff
         if k == 1 and "sportsuit" in garment:
             pos[pos[:, 1] < 0.24, 1] -= 0.025
             belt = (pos[:, 1] > 0.84) & (pos[:, 1] < 1.025)
@@ -348,6 +513,8 @@ def model(i):
         norm /= np.maximum(1e-10, np.linalg.norm(norm, axis=1, keepdims=True))
         pairs, inv = np.unique(f.reshape(-1, 2), axis=0, return_inverse=True)
         vi, ti = pairs.T
+        delta = blink if k == 0 else lashes if k == 6 else np.zeros_like(pos)
+        deltas.append(delta[vi] * scale)
         x, y, size = texture(tex, 1024 if k == 0 else 512 if k in [1, 3] else 256)
         coords = (
             np.clip(u[ti] * [1, -1] + [0, 1], 0, 1) * (size - 2) + [x + 1, y + 1]
@@ -371,8 +538,24 @@ def model(i):
         )
     piv = (piv - origin) * scale
 
+    np.vstack(deltas).astype("f").tofile(root / f"{i}-blink.raw")
     gltf(i, np.vstack(arrays), np.concatenate(indices), piv)
-    return walk(piv)
+    return ground_walk(walk(piv, i), arrays[1])
+
+
+def ground_walk(frames, shoes):
+    """Remove the last millimetres of foot drift using the actual skinned sole."""
+    points = np.column_stack([shoes[:, :3], np.ones(len(shoes))])
+    joints = shoes[:, 8:10].astype(int)
+    blend = shoes[:, 12:14].copy()
+    blend /= blend.sum(axis=1, keepdims=True)
+    # Match the 8-bit two-bone blend encoded by import_people.gd.
+    blend[:, 0] = np.round(blend[:, 0] * 255) / 255
+    blend[:, 1] = 1.0 - blend[:, 0]
+    for palette in frames:
+        floor = np.einsum("nac,nc,na->n", palette[joints, 1, :], points, blend).min()
+        palette[:, 1, 3] -= floor
+    return frames
 
 
 def gltf(i, a, indices, piv):
@@ -458,6 +641,7 @@ def gltf(i, a, indices, piv):
 if __name__ == "__main__":
     count = int(sys.argv[2])
     np.stack([model(i) for i in range(count)]).tofile(root / "walk.raw")
+    relief.save("assets/peatones/relieve.webp", lossless=True, method=3)
     atlas.save(root / "atlas.png", compress_level=1)
     atlas.save("assets/peatones/atlas.webp", quality=90, method=4)
     subprocess.run(

@@ -17,6 +17,7 @@ func _initialize():
 		var mesh = state.get_meshes()[0].mesh
 		var a = mesh.get_surface_arrays(0)
 		print(i," ",a[0].size()," ",a[0][0]," ",a[10].slice(0,4)," ",a[12].slice(0,3))
+		var blink = FileAccess.get_file_as_bytes(folder+"/%d-blink.raw"%i).to_float32_array()
 		var colors = PackedColorArray()
 		for j in a[0].size():
 			var w = a[11][4*j]
@@ -33,6 +34,7 @@ func _initialize():
 			out[1]=PackedVector3Array()
 			out[4]=PackedVector2Array()
 			out[5]=PackedVector2Array()
+			var morph := PackedFloat32Array()
 			var remap = {}
 			for t in idx.size():
 				var j = idx[t]
@@ -41,12 +43,19 @@ func _initialize():
 					out[0].append(a[0][j])
 					out[1].append(a[1][j])
 					out[4].append(a[4][j])
+					if level==0:
+						for axis in 3:
+							morph.append(blink[3*j+axis])
 					var c = colors[j]
 					out[5].append(Vector2(i*256+c.r8*16+c.g8,c.a8*256+c.b8))
 				idx[t]=remap[j]
 			out[12]=idx
 			var result=ArrayMesh.new()
-			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,out)
+			var flags := 0
+			if level==0:
+				out[Mesh.ARRAY_CUSTOM0]=morph
+				flags=Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,out,[],{},flags)
 			var suffix = {0:"cerca",5200:"medio",980:"lejos"}[level]
 			ResourceSaver.save(result,output+"humano_%02d_%s.res"%[i,suffix],ResourceSaver.FLAG_COMPRESS)
 	quit()

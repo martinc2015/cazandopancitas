@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
+uniform bool fine_detail = false;
+uniform sampler2D relief : filter_linear_mipmap, repeat_disable;
 uniform float mip_bias = 0.0;
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform highp sampler2D walk : filter_nearest, repeat_disable;
@@ -16,55 +18,139 @@ void vertex(){
 	style=floor(UV2.x/256.0);
 	fabric=floor(UV2.y/256.0);
 	adornment=round(INSTANCE_CUSTOM.a*32.0);
-	float phase=fract(TIME*(.58+INSTANCE_CUSTOM.g*.53)+INSTANCE_CUSTOM.r)*32.0;
+	if(VERTEX.y>1.5 && (fabric<.5 || fabric>5.5)){
+		float period=3.1+2.2*INSTANCE_CUSTOM.b;
+		float elapsed=mod(TIME+INSTANCE_CUSTOM.r*period+style*.47,period);
+		float close=smoothstep(.0,.065,elapsed)*(1.-smoothstep(.083,.207,elapsed));
+		VERTEX+=CUSTOM0.xyz*close;
+	}
+	// Distance travelled per stride already includes the instance scale.
+	float phase=fract(TIME*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r)*32.;
+	float posture=INSTANCE_CUSTOM.b-.5;
+	if(VERTEX.y>1.52){
+		float glance=.085*sin(TIME*.76+INSTANCE_CUSTOM.r*29.)*smoothstep(1.52,1.60,VERTEX.y);
+		mat2 yaw=mat2(vec2(cos(glance),sin(glance)),vec2(-sin(glance),cos(glance)));
+		VERTEX.xz=yaw*(VERTEX.xz-vec2(0,.04))+vec2(0,.04);
+		NORMAL.xz=yaw*NORMAL.xz;
+	}
 	float blend=mod(UV2.y,256.0)/255.0;
 	int row=int(UV2.x/256.0)*32;
 	int f=row+int(phase);
 	int g=row+(int(phase)+1)%32;
 	ivec2 bones=ivec2(int(UV2.x)/16%16,int(UV2.x)%16);
+	if(fabric==3.0){
+		// Only the hanging ends lag behind the head.
+		float ends=1.-smoothstep(1.29,1.59,VERTEX.y);
+		VERTEX.x+=.014*ends*sin(phase*.19635-.8);
+		VERTEX.z-=ends*(.008+.004*cos(phase*.3927));
+	}
 	mat4 m=pose(bones.x,f)*blend+pose(bones.y,f)*(1.0-blend);
 	mat4 n=pose(bones.x,g)*blend+pose(bones.y,g)*(1.0-blend);
 	m=m*(1.0-fract(phase))+n*fract(phase);
 	VERTEX=(m*vec4(VERTEX,1)).xyz*vec3(-1,1,-1);
+	VERTEX.z+=posture*.062*max(0.,VERTEX.y-.92);
+	VERTEX.x+=posture*.018*sin(phase*.19635)*smoothstep(.15,1.3,VERTEX.y);
 	NORMAL=normalize(mat3(m)*NORMAL)*vec3(-1,1,-1);
 }
 void fragment(){
 	vec4 tex=texture(atlas,UV,mip_bias);
-	if(tex.a < (fabric>4.5?.29:.43)) discard;
+	if(tex.a < (fabric>4.5?.24:(fabric==3.0?.32:.43))) discard;
 
 	vec3 p=surface_pos;
 	float detail=1.0-smoothstep(5.0,13.0,length(VERTEX));
 	vec3 tint=tex.rgb;
-	if(fabric>4.5) tint=mix(vec3(.30,.19,.135),tint,tex.a*.87);
-	if(fabric>3.5 && fabric<4.5) tint=mix(tint,vec3(dot(tint,vec3(.22,.67,.11))),.46);
+	vec3 micro=vec3(0.);
+	if(fine_detail){
+		// Cotangent frame from the animated surface; no extra tangent stream on Web.
+		vec3 dx=dFdx(VERTEX), dy=dFdy(VERTEX);
+		vec2 du=dFdx(UV), dv=dFdy(UV);
+		vec3 u=cross(dy,NORMAL), v=cross(NORMAL,dx);
+		vec3 tangent=u*du.x+v*dv.x;
+		vec3 bitangent=u*du.y+v*dv.y;
+		float scale=inversesqrt(max(max(dot(tangent,tangent),dot(bitangent,bitangent)),1e-16));
+		micro=(texture(relief,UV,mip_bias).rgb-vec3(.502))*2.*detail;
+		if(fabric<=2.){
+			float gain=fabric==0.?.27:(fabric==1.?.86:.72);
+			NORMAL=normalize(NORMAL+(tangent*micro.r-bitangent*micro.g)*scale*gain);
+			tint*=1.+(fabric==0.?.36:.67)*micro.b;
+		}
+	}
+	if(fabric>4.5){
+		vec3 base=mod(style,3.)==0.?vec3(.185,.101,.067):vec3(.225,.142,.092);
+		tint=mix(base,tint*.6,tex.a*.8);
+	}
+	// The eye tile has a separate iris for each side.
+	if(fabric>3.5 && fabric<4.5){
+		vec2 tile=fract(UV*16.0);
+		vec2 eye=tile-(tile.x>.5?vec2(.706,.297):vec2(.291,.706));
+		float radius=length(eye);
+		float iris=1.0-smoothstep(.103,.119,radius);
+		float pupil=smoothstep(.031,.045,radius);
+		vec3 hue=mod(style,5.)<.5?vec3(.10,.215,.19):vec3(.29,.15,.065);
+		float fibers=dot(tint,vec3(.48,.4,.12));
+		vec3 color=hue*(.25+fibers*4.)*pupil*(1.-smoothstep(.085,.116,radius));
+		tint=mix(tint*vec3(1.16,1.21,1.25),color+vec3(.013,.009,.008),iris);
+		float glint=1.-smoothstep(.009,.022,length(eye-vec2(-.032,-.04)));
+		tint+=vec3(.62,.71,.79)*glint;
+	}
+	EMISSION=vec3(0.);
 	float rough=.78;
 	float spec=.29;
+	if(fabric>3.5 && fabric<4.5){rough=.24;spec=.52;}
 	if(fabric<.5){
-		rough=.6;
-		tint*=vec3(.93,.85,.81);
+		float edge=1.-max(0.,dot(NORMAL,VIEW));
+		float soft=edge*edge*detail;
+		rough=clamp(.55-.11*micro.b,.42,.69);
+		spec=.24;
+		tint*=vec3(.925,.818,.778);
+		tint+=tint*vec3(.17,.073,.047)*soft;
+		if(fine_detail){
+			// Attenuate pore detail once the pixel footprint exceeds a millimetre.
+			float pore=fract(52.982*fract(dot(floor(UV*19500.),vec2(.06711,.00584))));
+			tint*=1.+(pore-.5)*.058*(1.-smoothstep(.00045,.0016,length(fwidth(p))));
+		}
 	} else if(fabric<1.5){
 		if(p.y>.82 && style!=0.0){
 			float luma=dot(tint,vec3(.3,.55,.15));
 			vec3 dye=vec3(.7)+.48*cos(vec3(.1,2.2,4.3)+style*2.3);
 			tint=mix(tint,luma*dye,smoothstep(.82,1.03,p.y)*(style==1.0?.25:.84));
 		}
-		float weave=sin(p.y*1800.0)*cos(p.x*1700.0);
-		tint*=1.0+.035*weave*(1.0-smoothstep(.0006,.003,fwidth(p.y)));
+		float weave=sin((p.y+p.x*.3)*2400.0)*cos((p.x+p.z)*1850.0);
+		tint*=1.0+.088*weave*(1.0-smoothstep(.0006,.003,fwidth(p.y)));
+	} else if(fabric==2.){
+		float upper=smoothstep(.018,.042,p.y);
+		float leather=step(2.,mod(style,4.));
+		rough=mix(.91,mix(.63,.43,leather),upper);
+		spec=mix(.16,.4,upper);
+		tint*=mix(.66,1.04,upper);
+		tint*=1.-.13*smoothstep(.099,.15,p.y);
+		tint*=1.-smoothstep(.087,.123,p.y)*leather*.55;
+		if(leather>.5 && tex.r>.6 && tex.b>.52) tint*=vec3(.21,.15,.11);
 	} else if(fabric>2.5 && fabric<3.5){
-		rough=.49;
-		tint*=.78;
-		spec=.16;
+		// Break up the uniform gloss along the direction of the locks.
+		float strand=sin((UV.x*1.7+UV.y*.31)*17820.)*sin(UV.y*1640.);
+		float sheen=pow(max(0.,1.-abs(dot(NORMAL,VIEW))),2.);
+		float roots=smoothstep(1.52,1.73,p.y);
+		tint*=mix(1.12,.72,roots)*(1.+.13*strand*detail);
+		tint+=vec3(.055,.042,.033)*sheen;
+		rough=.56+.09*strand;
+		spec=.23;
 		if(style==2.0 || style==12.0 || style==18.0) tint*=vec3(1.85,1.24,.95);
 	}
-	if(fabric<.5 && p.z>.06 && p.y>.93 && p.y<1.21 && abs(p.x)<.14){
-		p.y+=style==4.0?.046:.056;
+	if(fabric<.5 && detail>.01 && p.z>.06 && p.y>.93 && p.y<1.21 && abs(p.x)<.14){
+		p.y+=.055;
+		vec2 navel=vec2(p.x,p.y-1.128);
+		float cavity=length(navel*vec2(1.28,.87));
+		float dip=1.-smoothstep(.002,.010,cavity);
+		float lip=1.-smoothstep(.0,.003,abs(cavity-.009));
+		tint*=1.+detail*(-.49*dip+.13*lip*clamp(-navel.y*130.,-1.,1.));
 		float tattoo=mod(adornment,4.0);
 		float pierce=mod(floor(adornment/4.0),4.0);
 		if(adornment>=16.0){
-			float lobe=exp(-pow((abs(p.x)-0.038)*29.0,2.0));
+			float lobe=exp(-pow(abs(abs(p.x)-.035)*34.,2.));
 			float row=cos((p.y-1.148+abs(p.x)*.14)*97.0);
 			float falloff=smoothstep(1.068,1.146,p.y)*(1.0-smoothstep(1.22,1.27,p.y));
-			tint*=1.0+(0.14*row*lobe-0.13*exp(-pow(p.x*70.0,2.0)))*detail*falloff;
+			tint*=1.0+(0.21*row*lobe-.18*exp(-pow(abs(p.x)*81.,2.))-.10*exp(-pow(abs(abs(p.x)-.075)*88.,2.)))*detail*falloff;
 		}
 		float ink=0.0;
 		if(tattoo>0.5 && tattoo<1.5){
@@ -72,35 +158,43 @@ void fragment(){
 			ink=(1.0-smoothstep(.011,.014,length(q)))*smoothstep(.009,.013,length(q-vec2(.004,.003)));
 		} else if(tattoo>1.5 && tattoo<2.5){
 			vec2 q=vec2(p.x-0.047,p.y-1.117);
-			float stem=abs(q.x-q.y*.54);
+			float stem=abs(q.x-q.y*.54+.002*cos(q.y*110.));
 			ink=(1.0-smoothstep(.001,.003,stem))*(1.0-smoothstep(.021,.027,abs(q.y)));
 			for(int k=0;k<3;k++){
-				vec2 leaf=q-vec2((float(k)-1.0)*.013,(float(k)-1.0)*.013);
+				float side=k==1?-1.:1.;
+				float offset=(float(k)-1.)*.014;
+				vec2 leaf=q-vec2(offset*.54+side*.007,offset);
+				leaf.y-=side*leaf.x*.56;
 				ink=max(ink,(1.0-smoothstep(.008,.012,length(leaf*vec2(.85,1.72))))*.85);
 			}
 		} else if(tattoo>2.5){
 			vec2 q=vec2(p.x-0.074,p.y-1.115);
 			float a=atan(q.y,q.x);
-			float petal=abs(length(q)-(.021+.006*cos(a*5.0)));
-			ink=(1.0-smoothstep(.0018,.0036,petal))*(1.0-smoothstep(.045,.056,length(q)));
+			float petal=abs(length(q)-(.014+.007*cos(a*5.0)));
+			float core=1.-smoothstep(.002,.004,length(q));
+			ink=core+(1.0-smoothstep(.0007,.0022,petal))*(1.0-smoothstep(.045,.056,length(q)));
 			ink=max(ink,(1.0-smoothstep(.002,.004,abs(q.y+q.x*.44)))*(1.0-smoothstep(.034,.046,abs(q.x))));
 		}
-		tint=mix(tint,vec3(.107,.126,.145),ink*detail*.95);
+		tint=mix(tint,tint*vec3(.055,.12,.19)+vec3(.009,.016,.021),min(ink,1.)*detail*.90);
 		float jewel=0.0;
 		vec3 metal=vec3(.73,.83,.87);
-		vec2 navel=vec2(p.x,p.y-1.128);
+		vec2 local=navel;
 		if(pierce>0.5 && pierce<1.5){
 			jewel=(1.0-smoothstep(.0011,.0024,abs(length(navel-vec2(0,-.006))-.0065)))*step(-.012,navel.y);
 		} else if(pierce>1.5 && pierce<2.5){
-			metal=vec3(.86,.66,.27);
+			metal=vec3(.94,.53,.085);
+			local.y+=navel.y>0.?-.007:.006;
 			jewel=max(1.0-smoothstep(.003,.005,length(navel-vec2(0,.007))),1.0-smoothstep(.0035,.0054,length(navel+vec2(0,.006))));
 		} else if(pierce>2.5){
-			metal=vec3(.26,.69,.82);
+			metal=vec3(.063,.51,.85);
+			local.y+=.004;
 			jewel=1.0-smoothstep(.005,.0075,abs(navel.x)+abs(navel.y+.004));
 		}
-		tint=mix(tint,metal*1.1,jewel*max(detail*.88,0.13));
-		float glint=smoothstep(.001,.004,navel.x+navel.y*.24);
-		tint*=1.0+jewel*(glint-.5)*.68;
+		float shine=.5+.5*sin((local.x+local.y*.6)*620.);
+		float sparkle=1.-smoothstep(.0004,.0023,length(local-vec2(.001,.0018)));
+		vec3 facet=metal*(.32+shine*.84)+vec3(sparkle*.85);
+		tint=mix(tint,facet,jewel*detail);
+		EMISSION=facet*jewel*detail*.14;
 		rough=mix(rough,.19,jewel);
 		spec=mix(spec,.65,jewel);
 	}
