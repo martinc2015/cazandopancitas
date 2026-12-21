@@ -8,9 +8,9 @@ Ejecutá `JugarCazando.cmd` en Windows o importá `project.godot` en Godot 4.4 o
 
 - Jugar (clic o Enter): entrar al distrito y tomar el control.
 - W, A, S, D o flechas: caminar.
-- Ratón: mirar.
+- Ratón: mirar libremente. Se captura al entrar; si cambiás de ventana, se vuelve a capturar al regresar.
 - Shift: correr.
-- Esc: liberar el cursor.
+- Esc: cerrar el juego, tanto desde la portada como en la partida.
 
 ## Materiales y rendimiento
 

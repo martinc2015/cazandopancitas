@@ -1,0 +1,77 @@
+extends SceneTree
+
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(message)
+
+func send_key(code: Key, pressed: bool, repeat := false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = pressed
+	event.echo = repeat
+	root.push_input(event, true)
+
+func send_mouse(relative: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.relative = relative
+	motion.screen_relative = relative
+	root.push_input(motion, true)
+
+func frames(count: int) -> void:
+	for i in range(count):
+		await process_frame
+
+func run() -> void:
+	var gameplay := "--partida" in OS.get_cmdline_user_args()
+	change_scene_to_file("res://main_menu.tscn")
+	await scene_changed
+	await frames(3)
+	if gameplay:
+		send_key(KEY_ENTER,true)
+		send_key(KEY_ENTER,false)
+		await frames(5)
+		check(current_scene.scene_file_path == "res://game_session.tscn", "Jugar no abre la ciudad")
+		var player = current_scene.get_node_or_null("Distrito/Explorador")
+		if player == null:
+			quit(1)
+			return
+		check(player.locked and player.wants_control, "Jugar no activa el ratón sin un clic extra")
+		var start_forward: Vector3 = player.transform.basis.z
+		# Many relative events represent a full turn plus 90 degrees; yaw never clamps.
+		for i in range(80):
+			send_mouse(Vector2((2.0*TAU+PI/2.0)/(80.0*0.0022),0.0))
+		check(absf(start_forward.dot(player.transform.basis.z)) < 0.01, "No gira libremente en horizontal")
+		send_mouse(Vector2(0,6000.0))
+		check(is_equal_approx(player.head.rotation.x,-1.45), "Mirada hacia arriba no respeta el límite")
+		send_mouse(Vector2(0,-12000.0))
+		check(is_equal_approx(player.head.rotation.x,1.45), "Mirada hacia abajo no respeta el límite")
+		var prior: Basis=player.transform.basis
+		root.focus_exited.emit()
+		check(not player.locked and player.wants_control, "Se pierde la intención de captura al cambiar de ventana")
+		send_mouse(Vector2(220.0,0.0))
+		check(player.transform.basis.is_equal_approx(prior), "La cámara se mueve fuera de foco")
+		root.focus_entered.emit()
+		check(player.locked, "No se reactiva el ratón al volver, sin clic")
+		send_mouse(Vector2(-200.0,0.0))
+		check(not player.transform.basis.is_equal_approx(prior), "El ratón ya no mueve la cámara al retomar")
+		print("MOUSE LOOK Y RECAPTURA: OK")
+	else:
+		check(current_scene.scene_file_path == "res://main_menu.tscn", "Falta la portada")
+	send_key(KEY_ESCAPE,false)
+	send_key(KEY_ESCAPE,true,true)
+	await frames(3)
+	if failures > 0:
+		quit(1)
+		return
+	print("ESC ENVIADO DESDE ", "PARTIDA" if gameplay else "PORTADA")
+	send_key(KEY_ESCAPE,true)
+	await frames(8)
+	push_error("Escape no cerró el juego")
+	quit(1)

@@ -5,6 +5,7 @@ var camera: Camera3D
 var pitch := -0.015
 var bob := 0.0
 var locked := false
+var wants_control := false
 signal state_changed(locked: bool)
 
 func _ready() -> void:
@@ -25,23 +26,37 @@ func _ready() -> void:
 	camera.far = 300.0
 	head.add_child(camera)
 	camera.current = true
+	get_window().focus_entered.connect(_on_focus_entered)
+	get_window().focus_exited.connect(_on_focus_exited)
 	head.rotation.x = pitch
 
 func set_locked(value: bool) -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	locked = value
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if value else Input.MOUSE_MODE_VISIBLE
-	state_changed.emit(value)
+	wants_control = value
+	_apply_mouse_capture(value and (DisplayServer.get_name() == "headless" or get_window().has_focus()))
 
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and locked:
+func _apply_mouse_capture(value: bool) -> void:
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if value else Input.MOUSE_MODE_VISIBLE
+	if locked != value:
+		locked = value
+		state_changed.emit(value)
+
+func _on_focus_entered() -> void:
+	if wants_control:
+		_apply_mouse_capture(true)
+
+func _on_focus_exited() -> void:
+	if locked:
+		_apply_mouse_capture(false)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
 		set_locked(false)
+		get_tree().quit()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		set_locked(false)
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not locked:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not locked:
 		set_locked(true)
 	elif event is InputEventMouseMotion and locked:
 		var d: Vector2 = event.screen_relative
