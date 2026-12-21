@@ -1,0 +1,79 @@
+extends Control
+
+const COVER := preload("res://assets/portada/sano2.png")
+
+var starting := false
+var cover_view: TextureRect
+var play: Button
+var footer: Label
+
+func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var backdrop := ColorRect.new()
+	backdrop.color = Color("#0a0e17")
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	cover_view = TextureRect.new()
+	cover_view.name = "ImagenPortada"
+	cover_view.texture = COVER
+	cover_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cover_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	cover_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(cover_view)
+	cover_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover_view.offset_left = 24
+	cover_view.offset_right = -24
+	cover_view.offset_top = 18
+	cover_view.offset_bottom = -126
+
+	play = Button.new()
+	play.name = "Jugar"
+	play.text = "Jugar"
+	play.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	play.add_theme_font_size_override("font_size", 26)
+	for item in [["normal", "#17684b"], ["hover", "#20865f"], ["pressed", "#12533d"]]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(item[1])
+		style.set_corner_radius_all(10)
+		play.add_theme_stylebox_override(item[0], style)
+	add_child(play)
+	play.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	play.offset_left = -104
+	play.offset_right = 104
+	play.offset_top = -107
+	play.offset_bottom = -53
+	play.pressed.connect(_start_game)
+	play.grab_focus()
+
+	footer = Label.new()
+	footer.name = "DatosVersion"
+	footer.text = _build_caption()
+	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	footer.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	footer.add_theme_font_size_override("font_size", 17)
+	footer.add_theme_color_override("font_color", Color("#9caec4"))
+	add_child(footer)
+	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	footer.offset_top = -38
+	footer.offset_bottom = -10
+
+func _build_caption() -> String:
+	const BUILD := "res://build_info.json"
+	if FileAccess.file_exists(BUILD):
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(BUILD))
+		if data is Dictionary and data.has_all(["version", "date", "author"]):
+			return "v%s   •   %s   •   %s" % [data.version, data.date, data.author]
+	return "Versión de desarrollo · datos de commit no disponibles"
+
+func _start_game() -> void:
+	if starting:
+		return
+	starting = true
+	var tree := get_tree()
+	var error := tree.change_scene_to_file("res://game_session.tscn")
+	if error != OK:
+		starting = false
+		push_error("No se pudo abrir el distrito: %s" % error_string(error))
+		return

@@ -1,0 +1,8 @@
+.godot/
+*.tmp
+
+/build_info.json
+
+# Copia de referencia original; la portada activa esta en assets/portada.
+/sano2.png
+/sano2.png.import

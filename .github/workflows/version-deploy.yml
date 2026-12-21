@@ -1,0 +1,29 @@
+name: Generar versión de Cazando Pancitas
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Generar los datos del commit para Godot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CAZANDO_COMMIT_LOGIN="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.author.login // empty' || true)" \
+            python3 scripts/stamp_version.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cazando-version-${{ github.sha }}
+          path: build_info.json
+          if-no-files-found: error
