@@ -41,7 +41,7 @@ const configMarker = 'const config = {';
 if (!html.includes(configMarker) || !html.includes('"index.pck":')) throw Error("No está la configuración Godot");
 html = html.replace(configMarker,configMarker + '"mainPack":' + JSON.stringify(packName) + ',')
   .replace('"index.pck":',JSON.stringify(packName) + ':')
-  .replace('</head>','<link rel="preload" as="fetch" href="' + filename + '" crossorigin="anonymous">' +
+  .replace('</head>','' +
     '<link rel="preload" as="fetch" href="' + packName + '" crossorigin="anonymous"></head>');
 writeFileSync(htmlPath,html);
 console.log("Web " + meta.version + ": motor " + compact.length + " B, respaldo " + wasm.length + " B");

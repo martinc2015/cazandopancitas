@@ -242,22 +242,34 @@ func _loft(s: SurfaceTool, rings: Array, tint: Color, limb: int, segments: int =
 	# Store color in mesh attributes independently of MultiMesh instance colors on WebGL.
 	s.set_uv(Vector2(tint.r,tint.g))
 	s.set_uv2(Vector2(float(limb),fabric*2.0+tint.b))
-	for j in range(rings.size()-1):
+	# Every contour point is shared by up to six triangles. Compute it once.
+	var points := PackedVector3Array()
+	points.resize(rings.size()*segments)
+	for j in rings.size():
 		for n in segments:
-			var a := _point(rings[j],n,segments)
-			var b := _point(rings[j],n+1,segments)
-			var c := _point(rings[j+1],n+1,segments)
-			var d := _point(rings[j+1],n,segments)
+			points[j*segments+n] = _point(rings[j], n, segments)
+	for j in range(rings.size()-1):
+		var row := j*segments
+		var upper := row+segments
+		for n in segments:
+			var next := (n+1)%segments
+			var a := points[row+n]
+			var b := points[row+next]
+			var c := points[upper+next]
+			var d := points[upper+n]
 			s.add_vertex(a); s.add_vertex(b); s.add_vertex(d)
 			s.add_vertex(b); s.add_vertex(c); s.add_vertex(d)
-	# Closed ends are important at wrists, ankles, and shoes.
+	var first: Array = rings[0]
+	var last: Array = rings[-1]
+	var bottom_center := Vector3(first[3],first[0],first[4])
+	var top_center := Vector3(last[3],last[0],last[4])
+	var top_row := (rings.size()-1)*segments
 	for n in segments:
-		var first: Array = rings[0]
-		s.add_vertex(Vector3(first[3],first[0],first[4]))
-		s.add_vertex(_point(first,n+1,segments)); s.add_vertex(_point(first,n,segments))
-		var last: Array = rings[-1]
-		s.add_vertex(Vector3(last[3],last[0],last[4]))
-		s.add_vertex(_point(last,n,segments)); s.add_vertex(_point(last,n+1,segments))
+		var next := (n+1)%segments
+		s.add_vertex(bottom_center)
+		s.add_vertex(points[next]); s.add_vertex(points[n])
+		s.add_vertex(top_center)
+		s.add_vertex(points[top_row+n]); s.add_vertex(points[top_row+next])
 
 func _point(r: Array, n: int, segments: int) -> Vector3:
 	var angle := TAU*float(n)/float(segments)

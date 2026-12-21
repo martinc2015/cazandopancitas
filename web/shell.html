@@ -98,25 +98,86 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
     }}));
     return new Response(stream, {status:res.status, statusText:res.statusText, headers:res.headers});
   };
+  const compactValid = compactBytes > 0 && /^engine-[a-f0-9]{16}\.bin$/.test(compact);
+  const cacheKey = compactValid ? new URL(compact, document.baseURI).href : "";
+  const engineCache = (async () => {
+    try { return compactValid && window.caches ? await caches.open("cazando-engine-brotli-v1") : null; }
+    catch (_) { return null; }
+  })();
+  async function getCompact() {
+    const cache = await engineCache;
+    if (cache) {
+      try {
+        const hit = await cache.match(cacheKey);
+        if (hit) {
+          const encoded = new Uint8Array(await hit.arrayBuffer());
+          if (encoded.length === compactBytes) {
+            expected["index.wasm"] = 0;
+            showPhase("Leyendo el motor guardado…");
+            mark("motor_cache");
+            return {encoded, cache, fromCache:true};
+          }
+          await cache.delete(cacheKey);
+        }
+      } catch (_) { /* Cache not available: continue with the network. */ }
+    }
+    const res = await fetchTracked(compact, undefined, "index.wasm", compactBytes);
+    if (!res.ok) throw Error("Motor compacto no disponible");
+    const encoded = new Uint8Array(await res.arrayBuffer());
+    if (encoded.length !== compactBytes) throw Error("Descarga compacta incompleta");
+    return {encoded, cache, fromCache:false};
+  }
+  async function getCodec() {
+    try {
+      const codec = await import("./vendor/cazando-brotli-2.3.2/brotli_dec_wasm.js");
+      await codec.default();
+      return codec;
+    } catch (_) {
+      // One isolated retry for transient CDN responses; the standard engine remains the fallback.
+      const codec = await import("./vendor/cazando-brotli-2.3.2/brotli_dec_wasm.js?retry=1");
+      await codec.default({module_or_path:new URL("./vendor/cazando-brotli-2.3.2/brotli_dec_wasm_bg.wasm?retry=1",document.baseURI)});
+      return codec;
+    }
+  }
+  async function rememberEngine(cache, encoded) {
+    if (!cache) return;
+    try {
+      await cache.put(cacheKey, new Response(encoded, {headers:{"Content-Type":"application/octet-stream"}}));
+      const entries = await cache.keys();
+      await Promise.all(entries.filter(entry => entry.url !== cacheKey).map(entry => cache.delete(entry)));
+    } catch (_) { /* Quota or private browsing never blocks the game. */ }
+  }
+  // Start independent reads alongside the loader script, not after parsing it.
+  const compactStartup = compactValid ? Promise.all([getCompact(), getCodec()]).then(
+    value => ({value}), error => ({error})
+  ) : null;
   window.fetch = async (request, init) => {
     const url = new URL(typeof request === "string" || request instanceof URL ? request : request.url, location.href);
     const name = url.pathname.split("/").pop();
     if (url.origin !== location.origin) return nativeFetch(request, init);
     if (name === "index.wasm") {
-      if (compactBytes && !compact.startsWith("__")) {
+      if (compactStartup) {
         try {
-          const [res, codec] = await Promise.all([
-            fetchTracked(compact, init, "index.wasm", compactBytes),
-            import("./vendor/cazando-brotli-2.3.2/brotli_dec_wasm.js"),
-          ]);
-          if (!res.ok) throw Error("Motor compacto no disponible");
-          await codec.default();
-          const decoded = codec.brotli_dec(new Uint8Array(await res.arrayBuffer()));
-          if (decoded.length !== config.fileSizes["index.wasm"]) throw Error("Motor compacto incompleto");
+          const startup = await compactStartup;
+          if (startup.error) throw startup.error;
+          let [data, codec] = startup.value;
+          let decoded;
+          try {
+            decoded = codec.brotli_dec(data.encoded);
+          } catch (err) {
+            if (data.fromCache) await data.cache.delete(cacheKey).catch(() => {});
+            throw err;
+          }
+          if (decoded.length !== config.fileSizes["index.wasm"]) {
+            if (data.fromCache) await data.cache.delete(cacheKey).catch(() => {});
+            throw Error("Motor compacto incompleto");
+          }
+          if (!data.fromCache) void rememberEngine(data.cache, data.encoded);
           mark("motor_compacto");
           return new Response(decoded, {headers:{"Content-Type":"application/wasm","Content-Length":String(decoded.length)}});
         } catch (_) {
           net.delete("index.wasm");
+          expected["index.wasm"] = config.fileSizes["index.wasm"];
           showPhase("Reconectando con el motor estándar…");
         }
       }
