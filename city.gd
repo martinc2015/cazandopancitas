@@ -7,6 +7,7 @@ var environment: Environment
 var lamps: Array[OmniLight3D] = []
 const Player := preload("res://player.gd")
 const Splash := preload("res://splash.gd")
+const Detection := preload("res://detection.gd")
 const Surface := preload("res://surface.gdshader")
 const HORIZON := preload("res://horizon_building.gdshader")
 const GRID := 48.0
@@ -61,6 +62,10 @@ func _ready() -> void:
 	var hud := Splash.new()
 	add_child(hud)
 	player.state_changed.connect(hud.update_state)
+	var detection := Detection.new()
+	detection.name = "Deteccion"
+	add_child(detection)
+	detection.setup(player, get_node("Peatones"))
 	if OS.has_feature("web"):
 		show()
 		_web_loading("ciudad_lista")
