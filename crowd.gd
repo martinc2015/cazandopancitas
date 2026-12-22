@@ -28,6 +28,9 @@ const LOD_HYSTERESIS_M := 1.0
 const PIERCINGS := ["","aro_plata","barra_dorada","gema_azul"]
 const TATTOOS := ["","luna","ramita","flores_cintura"]
 const GARMENTS := ["deportivo","remera","deportivo","camisa","deportivo","traje","falda","jean","casual","abrigo","casual","camisa","deportivo","jardinero","casual","manga_larga","deportivo","remera","falda","abrigo"]
+# Hair catalogue matches scripts/humans.py; the short silhouettes are afro01
+# (profile 6, compact natural hair) and bob02 (profile 12, chin-length bob).
+const SHORT_HAIR_STYLES := [1,3,5,6,7,9,11,12,13,15,17,19]
 const AGES := [26,30,23,42,33,39,38,31,45,40,68,72,28,47,37,32,25,27,41,35]
 const MID_LOD_M := 23.0
 const FADE_START := 0.38
@@ -56,6 +59,7 @@ var visible_slots := PackedInt32Array()
 var batch_bounds: Array[AABB] = []
 var in_range: Array[Dictionary] = []
 var nearby: Array[Dictionary] = []
+var sight_range := SIGHT_RANGE
 var walk_time := 0.0
 var dirty := false
 var space_grid := {}
@@ -164,6 +168,7 @@ func setup(target: Node3D, count: int = PEDESTRIAN_COUNT) -> void:
 		route.floor_y = surface_height(route.route_pos)
 		route.merge({"type":type,"lod":2,"age":appearance.age,"serial":i,"space_offset":Vector2.ZERO,"space_bend":Vector2.ZERO,"space_ready":false,"contacts":[],
 			"adult":appearance.adult,"presentation":appearance.presentation,"abdomen_expuesto":appearance.abdomen_expuesto,
+			"pelo_corto":type in SHORT_HAIR_STYLES,
 			"tall":rng.randf_range(0.92,1.07) * (0.98 if appearance.presentation == "mujer" else 1.03),
 			"wide":rng.randf_range(0.94,1.09)},true)
 		route.merge(marks,true)
@@ -299,7 +304,7 @@ func _physics_process(delta: float) -> void:
 				space_bin_count += 1
 			space_grid[bucket].append(npc)
 		if distance_squared <= draw_range_squared:
-			if distance_squared <= SIGHT_RANGE * SIGHT_RANGE:
+			if distance_squared <= sight_range * sight_range:
 				nearby.append(npc)
 			var near_limit := lod_distances.x + (LOD_HYSTERESIS_M if npc.lod==0 else -LOD_HYSTERESIS_M)
 			var mid_limit := lod_distances.y + (LOD_HYSTERESIS_M if npc.lod<2 else -LOD_HYSTERESIS_M)

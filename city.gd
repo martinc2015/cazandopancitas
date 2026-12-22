@@ -2,6 +2,7 @@ extends Node3D
 
 const Graphics := preload("res://graphics.gd")
 var graphics := Graphics.new()
+var tomboy_mode := false
 var mobile_quality: Graphics.Mobile
 var mobile_frame_us := 0
 var sun: DirectionalLight3D
@@ -68,6 +69,7 @@ func _ready() -> void:
 		var people = load("res://crowd.gd").new()
 		people.name = "Peatones"
 		people.navigation = pedestrian_paths
+		people.sight_range = 23.0 if tomboy_mode else people.SIGHT_RANGE
 		add_child(people)
 		if OS.has_feature("web"):
 			await people.setup(player)
@@ -89,6 +91,7 @@ func _ready() -> void:
 	player.pause_requested.connect(hud._pause)
 	var detection := Detection.new()
 	detection.name = "Deteccion"
+	detection.configure_mode(tomboy_mode)
 	add_child(detection)
 	detection.setup(player, get_node("Peatones"))
 	if OS.has_feature("web"):

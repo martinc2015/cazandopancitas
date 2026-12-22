@@ -3,6 +3,9 @@ extends CanvasLayer
 const Sight := preload("res://pedestrian_sight.gd")
 const HINT_PATH := "user://gaze_hint_seen"
 const MAX_DISTANCE := 15.0
+const DLC_DISTANCE := 22.0
+const DLC_POINTS := 200
+const DLC_HINT_PATH := "user://tomboy_hint_seen"
 const HOLD_SECONDS := 1.0
 const TOUCH_HOLD_SECONDS := 0.65
 const SAMPLE_SECONDS := 0.05
@@ -17,7 +20,10 @@ const TRIPLE_BONUS := 225
 enum Cue { NORMAL, SPECIAL, DOUBLE, TRIPLE }
 static var cues: Array[AudioStreamWAV] = []
 
+var tomboy_mode := false
 var max_distance := MAX_DISTANCE
+var body_box := Rect2()
+var marker_box := Rect2()
 var hold_seconds := HOLD_SECONDS
 var aim_radius_px := AIM_RADIUS_PX
 var points := {"base": BASE_POINTS, "flat": FLAT_BONUS, "abs": ABS_BONUS,
@@ -50,8 +56,12 @@ func setup(the_player: CharacterBody3D, the_people: Node3D) -> void:
 	sight = Sight.new(people)
 	ray.exclude = [player.get_rid()]
 	ray.hit_from_inside = true
-	hint_pending = DisplayServer.get_name() != "headless" and not FileAccess.file_exists(HINT_PATH)
+	hint_pending = DisplayServer.get_name() != "headless" and not FileAccess.file_exists(DLC_HINT_PATH if tomboy_mode else HINT_PATH)
 	player.state_changed.connect(_control_changed)
+
+func configure_mode(dlc: bool) -> void:
+	tomboy_mode = dlc
+	max_distance = DLC_DISTANCE if dlc else MAX_DISTANCE
 
 func configure_input(touch: bool) -> void:
 	hold_seconds = TOUCH_HOLD_SECONDS if touch else HOLD_SECONDS
@@ -64,7 +74,7 @@ func _control_changed(locked: bool) -> void:
 	elif locked and hint_pending:
 		hint_pending = false
 		hint_time = 5.0
-		var file := FileAccess.open(HINT_PATH, FileAccess.WRITE)
+		var file := FileAccess.open(DLC_HINT_PATH if tomboy_mode else HINT_PATH, FileAccess.WRITE)
 		if file:
 			file.store_8(1)
 
@@ -81,7 +91,9 @@ func _ready() -> void:
 	sound.volume_db = -14.0
 	add_child(sound)
 
-static func eligible(npc: Dictionary) -> bool:
+func eligible(npc: Dictionary) -> bool:
+	if tomboy_mode:
+		return npc.adult and npc.presentation == "mujer" and npc.get("pelo_corto",false)
 	return npc.adult and npc.presentation == "mujer" and npc.abdomen_expuesto and npc.pancita_visible
 
 static func _triple(npc: Dictionary) -> bool:
@@ -90,6 +102,8 @@ static func _triple(npc: Dictionary) -> bool:
 func value(npc: Dictionary) -> int:
 	if not eligible(npc):
 		return 0
+	if tomboy_mode:
+		return DLC_POINTS
 	return (points.base + (points.flat if npc.abdomen_plano else 0)
 		+ (points.abs if npc.abdominales else 0)
 		+ (points.piercing if npc.piercing != "" else 0)
@@ -102,6 +116,8 @@ func _project_visible(npc: Dictionary, camera: Camera3D) -> Vector2:
 	var eye := camera.global_position
 	if Sight.faded(npc,eye):
 		return Vector2.INF
+	if tomboy_mode:
+		return _project_body(npc,camera,eye)
 	var belly := sight.abdomen(npc)
 	if eye.distance_squared_to(belly) > max_distance * max_distance:
 		return Vector2.INF
@@ -120,6 +136,37 @@ func _project_visible(npc: Dictionary, camera: Camera3D) -> Vector2:
 		return Vector2.INF
 	return screen
 
+func _clear_line(eye: Vector3, point: Vector3, serial: int) -> bool:
+	ray.from = eye
+	ray.to = point
+	return player.get_world_3d().direct_space_state.intersect_ray(ray).is_empty() and not sight.blocked(eye,point,serial)
+
+func _project_body(npc: Dictionary, camera: Camera3D, eye: Vector3) -> Vector2:
+	var chest := sight.body_center(npc)
+	var head := sight.head_position(npc)
+	var feet := sight.body_feet(npc)
+	if eye.distance_squared_to(chest) > max_distance * max_distance:
+		return Vector2.INF
+	if not camera.is_position_in_frustum(head) or not camera.is_position_in_frustum(chest) or not camera.is_position_in_frustum(feet):
+		return Vector2.INF
+	var top := camera.unproject_position(head)
+	var bottom := camera.unproject_position(feet)
+	var middle := camera.unproject_position(chest)
+	var width := maxf(10.0, top.distance_to(bottom)*0.27)
+	var bounds := Rect2(top,Vector2.ZERO).expand(bottom).expand(middle)
+	bounds = Rect2(bounds.position-Vector2(width,4),bounds.size+Vector2(width*2,8))
+	# Accept the entire figure, not just the abdomen. A small aiming margin
+	# helps touch users, but occlusion must clear both head and torso.
+	var gaze := overlay.size*0.5
+	var nearest := gaze.clamp(bounds.position,bounds.end)
+	var margin := 20.0 if player.touch_mode else 12.0
+	if gaze.distance_squared_to(nearest) > margin*margin:
+		return Vector2.INF
+	if not _clear_line(eye,head,npc.serial) or not _clear_line(eye,chest,npc.serial):
+		return Vector2.INF
+	body_box = bounds
+	return bounds.get_center()
+
 func visible_candidate(npc: Dictionary, camera: Camera3D) -> bool:
 	return _project_visible(npc,camera).is_finite()
 
@@ -133,6 +180,8 @@ func _choose() -> Dictionary:
 			best = npc
 			best_error = error
 			marker = screen
+			if tomboy_mode:
+				marker_box = body_box
 	return best
 
 func _reset() -> void:
@@ -158,6 +207,8 @@ func _track(delta: float) -> void:
 		return
 	else:
 		marker = _project_visible(target,player.camera)
+		if tomboy_mode:
+			marker_box = body_box
 		if not marker.is_finite():
 			_reset()
 			return
@@ -186,7 +237,7 @@ func _confirm(npc: Dictionary) -> void:
 	alert_points = value(npc)
 	alert_time = 1.0
 	total += alert_points
-	alert_cue = Cue.TRIPLE if _triple(npc) else int(npc.abdominales) + int(npc.piercing != "")
+	alert_cue = Cue.SPECIAL if tomboy_mode else (Cue.TRIPLE if _triple(npc) else int(npc.abdominales) + int(npc.piercing != ""))
 	sound.stream = cues[alert_cue]
 	sound.play()
 	hint_time = 0.0
@@ -200,28 +251,42 @@ func _draw_overlay() -> void:
 	var dark := Color("#071019dd")
 	overlay.draw_circle(center, 2.1, Color("#eafff1"))
 	var font := ThemeDB.fallback_font
-	var score := "PUNTOS  %d" % roundi(displayed)
+	var score := ("TOMBOY  %d" if tomboy_mode else "PUNTOS  %d") % roundi(displayed)
 	var origin := Vector2(overlay.size.x - 254, 34)
 	overlay.draw_string_outline(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, 6, dark)
 	overlay.draw_string(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, green)
 	if hint_time > 0.0:
-		var tip := "Apuntá al objetivo un instante" if player.touch_mode else "Mantené la mirada en el objetivo durante 1 segundo"
+		var tip := "Buscá mujeres de pelo corto (DLC)" if tomboy_mode else ("Apuntá al objetivo un instante" if player.touch_mode else "Mantené la mirada en el objetivo durante 1 segundo")
 		var at := Vector2(0,overlay.size.y-46)
 		overlay.draw_string_outline(font,at,tip,HORIZONTAL_ALIGNMENT_CENTER,overlay.size.x,20,6,dark)
 		overlay.draw_string(font,at,tip,HORIZONTAL_ALIGNMENT_CENTER,overlay.size.x,20,Color.WHITE)
 	if marker_ready and not target.is_empty():
 		var progress := clampf(held/hold_seconds, 0.0, 1.0)
-		overlay.draw_arc(marker,26,0,TAU,64,dark,7.0,true)
-		if progress > 0:
-			overlay.draw_arc(marker,26,-PI/2,-PI/2+TAU*progress,64,green,4.0,true)
-		for x in [-1, 1]:
-			for y in [-1, 1]:
-				var corner := marker + Vector2(x*17,y*17)
-				var bracket := PackedVector2Array([corner+Vector2(-x*9,0),corner,corner+Vector2(0,-y*9)])
-				overlay.draw_polyline(bracket,dark,5.0,true)
-				overlay.draw_polyline(bracket,green,2.5,true)
+		if tomboy_mode:
+			overlay.draw_rect(marker_box,dark,false,5.0)
+			overlay.draw_rect(marker_box,green,false,2.0)
+			var bar := Rect2(marker_box.position-Vector2(0,9),Vector2(marker_box.size.x,4))
+			overlay.draw_rect(bar,dark)
+			bar.size.x *= progress
+			overlay.draw_rect(bar,green)
+		else:
+			_draw_belly_marker(progress,green,dark)
 	if alert_time <= 0 or alert.is_empty():
 		return
+	_draw_alert(font,dark)
+
+func _draw_belly_marker(progress: float, green: Color, dark: Color) -> void:
+	overlay.draw_arc(marker,26,0,TAU,64,dark,7.0,true)
+	if progress > 0:
+		overlay.draw_arc(marker,26,-PI/2,-PI/2+TAU*progress,64,green,4.0,true)
+	for x in [-1, 1]:
+		for y in [-1, 1]:
+			var corner := marker + Vector2(x*17,y*17)
+			var bracket := PackedVector2Array([corner+Vector2(-x*9,0),corner,corner+Vector2(0,-y*9)])
+			overlay.draw_polyline(bracket,dark,5.0,true)
+			overlay.draw_polyline(bracket,green,2.5,true)
+
+func _draw_alert(font: Font, dark: Color) -> void:
 	var opacity := minf(1.0,alert_time*4.0)
 	dark.a = opacity
 	var at := Vector2(overlay.size.x - 95, 100)

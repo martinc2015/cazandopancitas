@@ -34,7 +34,7 @@ func _ready() -> void:
 	cover_view.offset_left = 24
 	cover_view.offset_right = -24
 	cover_view.offset_top = 18
-	cover_view.offset_bottom = -126
+	cover_view.offset_bottom = -184
 
 	var web := OS.has_feature("web")
 	play = _button("Jugar", -112 if web else 0, true)
@@ -42,7 +42,14 @@ func _ready() -> void:
 	settings.pressed.connect(options.open)
 	if not web:
 		_button("Salir", 224).pressed.connect(get_tree().quit)
-	play.pressed.connect(_start_game)
+	# Leave the original controls on the first row; DLC lives just underneath Jugar.
+	for child in get_children():
+		if child is Button:
+			child.offset_top -= 58
+			child.offset_bottom -= 58
+	var dlc := _button("DLC", -112 if web else 0, true)
+	dlc.pressed.connect(_start_game.bind(true))
+	play.pressed.connect(_start_game.bind(false))
 	play.grab_focus()
 
 	footer = Label.new()
@@ -105,7 +112,7 @@ func _build_caption() -> String:
 			return "v%s   •   %s   •   %s" % [data.version, data.date, data.author]
 	return "Versión de desarrollo · datos de commit no disponibles"
 
-func _start_game() -> void:
+func _start_game(tomboy_mode := false) -> void:
 	if starting:
 		return
 	starting = true
@@ -128,8 +135,11 @@ func _start_game() -> void:
 				starting = false
 				return
 	var tree := get_tree()
-	var error := tree.change_scene_to_file("res://game_session.tscn")
+	var session := (load("res://game_session.tscn") as PackedScene).instantiate()
+	session.get_node("Distrito").tomboy_mode = tomboy_mode
+	var error := tree.change_scene_to_node(session)
 	if error != OK:
+		session.free()
 		if OS.has_feature("web") and Touch.enabled():
 			JavaScriptBridge.get_interface("window").call("cazandoMusic", "stop")
 		starting = false

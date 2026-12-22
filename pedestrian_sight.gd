@@ -36,6 +36,12 @@ func head_position(npc: Dictionary) -> Vector3:
 	var height := crowd.batches[npc.type].mesh.get_aabb().end.y
 	return _transform(npc) * _pose(npc,2,Vector3(0,height,0.05))
 
+func body_center(npc: Dictionary) -> Vector3:
+	return _transform(npc) * _pose(npc,1,Vector3(0,1.13,0.0))
+
+func body_feet(npc: Dictionary) -> Vector3:
+	return Vector3(npc.render_pos.x,npc.floor_y+0.06,npc.render_pos.y)
+
 func abdomen(npc: Dictionary) -> Vector3:
 	# Navel in the sports mesh (spine and pelvis weights from UV2).
 	var p := Vector3(0,1.073,0.154)

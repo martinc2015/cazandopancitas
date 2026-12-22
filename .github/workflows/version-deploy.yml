@@ -68,6 +68,7 @@ jobs:
           run_checked controls --script res://tests/controles.gd -- --partida
           run_checked navigation --script res://tests/navigation.gd
           run_checked detection --script res://tests/detection.gd
+          run_checked dlc --script res://tests/dlc.gd
           run_checked graphics --script res://tests/graphics.gd
           run_checked skins --script res://tests/skins_gallery.gd
           mkdir -p "$RUNNER_TEMP/cazando-pages"
