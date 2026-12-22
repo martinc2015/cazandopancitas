@@ -17,17 +17,17 @@ func run() -> void:
 	var graphics = city.graphics
 	graphics.config_path = "user://profile-test-%s.cfg" % OS.get_process_id()
 	var crowd = city.get_node("Peatones")
-	var ok: bool = graphics.read_level() == 2
+	var ok: bool = graphics.read_level() == graphics.desktop_start and graphics.desktop_auto
 	graphics.section = "web_touch"
 	ok = ok and graphics.read_level() == 0
 	graphics.level = 1
 	ok = ok and graphics.save_level() == OK and graphics.read_level() == 1
 	graphics.section = "web"
-	ok = ok and graphics.read_level() == 2
+	ok = ok and graphics.read_level() == graphics.desktop_start
 	graphics.level = 0
 	ok = ok and graphics.save_level() == OK
 	graphics.section = "windows"
-	ok = ok and graphics.read_level() == 2
+	ok = ok and graphics.read_level() == graphics.desktop_start
 	for level in 3:
 		press(KEY_F2)
 		press(KEY_1 + level)
@@ -46,9 +46,17 @@ func run() -> void:
 		await process_frame
 		ok = ok and not city.player.options_open
 		print("quality ", level, " saved ", graphics.read_level(), " checks ",ok)
+	press(KEY_F2)
+	var opts = city.get_node("Pausa").options
+	opts.select_auto()
+	ok = ok and graphics.desktop_auto and graphics.read_level() == graphics.desktop_start and city.desktop_quality != null
+	opts.select_level(1)
+	ok = ok and not graphics.desktop_auto and graphics.read_level() == 1 and city.desktop_quality == null
+	press(KEY_ESCAPE)
+	await process_frame
 	graphics.section = "web"
 	ok = ok and graphics.read_level() == 0
-	ok = ok and check_adaptation()
+	ok = ok and check_adaptation() and check_desktop()
 	graphics.web = true
 	graphics.touch_web = true
 	graphics.mobile_economy = true
@@ -83,3 +91,23 @@ func check_adaptation() -> bool:
 	ok = ok and coach.tier == 3
 	coach.update_frame(2.0)
 	return ok and coach.tier == 3 and coach.warm == Mobile.WARMUP
+
+func check_desktop() -> bool:
+	const Desktop := preload("res://desktop_quality.gd")
+	var ok := Desktop.start_level("ANGLE (AMD Radeon RX 6600)",8,8.0) == 2
+	ok = ok and Desktop.start_level("NVIDIA GeForce RTX 4060",12,8.0) == 2
+	ok = ok and Desktop.start_level("NVIDIA GeForce GTX 1650",8,8.0) == 1
+	ok = ok and Desktop.start_level("Intel UHD Graphics 620",4,8.0) == 0
+	ok = ok and Desktop.start_level("ANGLE (Google SwiftShader)",16,32.0) == 0
+	ok = ok and Desktop.start_level("Unknown",16,32.0) == 0
+	ok = ok and Desktop.start_level("RTX 4060",4,8.0) == 1
+	ok = ok and Desktop.start_level("RTX 4060",12,4.0) == 0
+	var coach := Desktop.new()
+	for i in 600:
+		ok = ok and not coach.should_reduce(1.0/60.0)
+	var reductions := 0
+	for i in 310:
+		reductions += int(coach.should_reduce(1.0/30.0))
+	ok = ok and reductions == 1
+	print("PC GPU CLASSIFICATION AND RUNTIME REDUCTION: ", "OK" if ok else "FAIL")
+	return ok

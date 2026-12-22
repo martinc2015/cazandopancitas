@@ -31,7 +31,7 @@ func run() -> void:
 		check(menu.has_node("Salir") == (not OS.has_feature("web")), "Salir en plataforma incorrecta")
 		menu.get_node("Configuración").pressed.emit()
 		var options = menu.get_node("OpcionesGraficas")
-		check(options.visible and options.choices[menu.graphics.read_level()].button_pressed, "Perfil inicial")
+		check(options.visible and (options.automatic.button_pressed if menu.graphics.is_auto() else options.choices[menu.graphics.read_level()].button_pressed), "Perfil inicial")
 		options.close()
 		await settle()
 		check(play.has_focus(), "Falta foco al cerrar configuración")

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Desktop := preload("res://desktop_quality.gd")
 const Mobile := preload("res://mobile_quality.gd")
 const MOBILE_SCALE := [0.61, 0.77, 0.92]
 const LABELS := ["Bajo", "Medio", "Alto"]
@@ -18,13 +19,16 @@ const WEB := [
 ]
 
 const DEFAULT_PATH := "user://graphics.cfg"
-const DEFAULT_LEVEL := 2
+const DEFAULT_LEVEL := 0
+static var detected_desktop := -1
 static var session_level := -1
 var config_path := DEFAULT_PATH
 var level := DEFAULT_LEVEL
 var web := OS.has_feature("web")
 var touch_web := web and preload("res://touch_controls.gd").enabled()
 var section := "web_touch" if touch_web else ("web" if web else "windows")
+var desktop_auto := true
+var desktop_start := DEFAULT_LEVEL
 var mobile_auto := true
 var mobile_economy := false
 var mobile_start := 1
@@ -36,11 +40,48 @@ func _init() -> void:
 		var ram := float(JavaScriptBridge.eval("Number(navigator.deviceMemory)||0"))
 		mobile_start = Mobile.start_tier(cores, ram)
 		mobile_ceiling = mobile_start if ram > 0.0 else 3
+	else:
+		if detected_desktop < 0:
+			detected_desktop = _detect_desktop()
+		desktop_start = detected_desktop
 
-func enable_mobile_auto() -> Error:
-	mobile_auto = true
-	mobile_economy = mobile_start == 0
-	level = maxi(0,mobile_start - 1)
+func _detect_desktop() -> int:
+	if DisplayServer.get_name() == "headless":
+		return DEFAULT_LEVEL
+	var adapter := RenderingServer.get_video_adapter_name()
+	var cores := OS.get_processor_count()
+	var ram := 0.0 if web else float(OS.get_memory_info().get("physical",0))/1073741824.0
+	if web:
+		cores = int(JavaScriptBridge.eval("Number(navigator.hardwareConcurrency)||0"))
+		ram = float(JavaScriptBridge.eval("Number(navigator.deviceMemory)||0"))
+		# Some browsers expose only a generic adapter through Godot. Try the
+		# standard WebGL extension locally once; release the temporary context.
+		var browser_gpu = JavaScriptBridge.eval("""(() => {
+			try {
+				const gl = document.createElement('canvas').getContext('webgl2');
+				if (!gl) return '';
+				const debug = gl.getExtension('WEBGL_debug_renderer_info');
+				const name = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : '';
+				const lose = gl.getExtension('WEBGL_lose_context');
+				if (lose) lose.loseContext();
+				return name || '';
+			} catch (_) { return ''; }
+		})()""")
+		if browser_gpu is String and not browser_gpu.is_empty():
+			adapter = browser_gpu
+	return Desktop.start_level(adapter,cores,ram)
+
+func is_auto() -> bool:
+	return mobile_auto if touch_web else desktop_auto
+
+func enable_auto() -> Error:
+	if touch_web:
+		mobile_auto = true
+		mobile_economy = mobile_start == 0
+		level = maxi(0,mobile_start - 1)
+	else:
+		desktop_auto = true
+		level = desktop_start
 	var config := ConfigFile.new()
 	config.load(config_path)
 	config.set_value(section,"quality",-1)
@@ -52,8 +93,13 @@ func effective_label() -> String:
 
 func read_level() -> int:
 	if config_path == DEFAULT_PATH and session_level >= 0:
+		if touch_web:
+			mobile_auto = false
+		else:
+			desktop_auto = false
 		return session_level
-	var fallback := maxi(0,mobile_start-1) if section == "web_touch" else DEFAULT_LEVEL
+	var fallback := maxi(0,mobile_start-1) if section == "web_touch" else desktop_start
+	desktop_auto = true
 	if section == "web_touch":
 		mobile_auto = true
 		mobile_economy = mobile_start == 0
@@ -64,10 +110,16 @@ func read_level() -> int:
 			if section == "web_touch":
 				mobile_auto = false
 				mobile_economy = false
+			else:
+				desktop_auto = false
 			return value
 	return fallback
 
 func save_level() -> Error:
+	if touch_web:
+		mobile_auto = false
+	else:
+		desktop_auto = false
 	var config := ConfigFile.new()
 	config.load(config_path)
 	config.set_value(section, "quality", level)

@@ -29,7 +29,7 @@ Mantené **Ctrl** (o **C**) para agacharte. En web usá **C** si Ctrl + W está 
 
 **Espacio** salta. En el celu caminás despacio automáticamente (calidad Baja de inicio): arrastrá un dedo para mirar y cambiar de dirección.
 
-F2 abre las opciones y libera el ratón. Elegí Bajo, Medio o Alto con un clic o con las teclas 1, 2 y 3. Para cerrar las opciones, usá Esc o Volver. El perfil inicial es Alto. Los cambios se aplican al instante y cada plataforma guarda su preferencia. En el navegador la persistencia requiere almacenamiento local.
+F2 abre las opciones y libera el ratón. Elegí Bajo, Medio o Alto con un clic o con las teclas 1, 2 y 3. Para cerrar las opciones, usá Esc o Volver. El perfil inicial es Auto: en PC se elige Bajo, Medio o Alto según la GPU activa, CPU y memoria disponibles, con reducción si los FPS se mantienen bajos. Si el navegador oculta la GPU, se usa Bajo por seguridad. En móvil se mantiene la adaptación por tiempo de fotograma. Los cambios se aplican al instante y cada plataforma guarda su preferencia. En el navegador la persistencia requiere almacenamiento local.
 
 Windows usa Forward+ con respaldo de compatibilidad. Alto habilita oclusión ambiental en Forward+. El navegador usa WebGL 2.0 y límites propios de iluminación, sombras, antialiasing, filtrado de texturas y distancias de detalle. El objetivo es 120 FPS a 1080p en equipos compatibles. La sincronización de pantalla y el navegador pueden limitar la frecuencia.
 

@@ -79,7 +79,7 @@ func _ready() -> void:
 	pause_panel.hide()
 	options = Options.new(get_parent().graphics)
 	add_child(options)
-	options.quality_changed.connect(func(index: int): get_parent().graphics.apply(get_parent(), index))
+	options.quality_changed.connect(func(index: int): get_parent().apply_quality(index))
 	options.closed.connect(_close_options)
 	if get_parent().player.touch_mode:
 		touch = Touch.new()

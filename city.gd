@@ -4,6 +4,7 @@ const Graphics := preload("res://graphics.gd")
 var graphics := Graphics.new()
 var tomboy_mode := false
 var mobile_quality: Graphics.Mobile
+var desktop_quality: Graphics.Desktop
 var mobile_frame_us := 0
 var sun: DirectionalLight3D
 var environment: Environment
@@ -27,14 +28,35 @@ var sight_bodies := {}
 var pedestrian_paths := preload("res://pedestrian_paths.gd").new()
 
 func _process(_delta: float) -> void:
-	if mobile_quality == null or not is_instance_valid(player):
+	if not is_instance_valid(player):
 		return
 	var now := Time.get_ticks_usec()
 	var dt := float(now-mobile_frame_us)/1000000.0
 	mobile_frame_us = now
-	if player.locked and mobile_quality.update_frame(dt):
+	if not player.locked:
+		return
+	if mobile_quality != null and graphics.mobile_auto and mobile_quality.update_frame(dt):
 		graphics.mobile_economy = mobile_quality.tier == 0
 		graphics.apply(self, maxi(0,mobile_quality.tier - 1))
+	elif desktop_quality != null and graphics.desktop_auto and graphics.level > 0 and desktop_quality.should_reduce(dt):
+		graphics.apply(self,graphics.level-1)
+
+func apply_quality(quality: int) -> void:
+	graphics.apply(self,quality)
+	# Auto can be re-enabled from Configuration at any time.
+	_start_quality_monitor()
+
+func _start_quality_monitor() -> void:
+	mobile_quality = null
+	desktop_quality = null
+	mobile_frame_us = Time.get_ticks_usec()
+	if graphics.touch_web and graphics.mobile_auto:
+		mobile_quality = Graphics.Mobile.new()
+		mobile_quality.ceiling = graphics.mobile_ceiling
+		mobile_quality.tier = graphics.mobile_start
+	elif not graphics.touch_web and graphics.desktop_auto:
+		desktop_quality = Graphics.Desktop.new()
+	set_process(mobile_quality != null or desktop_quality != null)
 
 func _web_loading(stage: String) -> void:
 	if OS.has_feature("web"):
@@ -75,15 +97,7 @@ func _ready() -> void:
 			await people.setup(player)
 		else:
 			people.setup(player)
-	graphics.apply(self, graphics.read_level())
-	if graphics.touch_web and graphics.mobile_auto:
-		mobile_quality = Graphics.Mobile.new()
-		mobile_quality.ceiling = graphics.mobile_ceiling
-		mobile_quality.tier = graphics.mobile_start
-		mobile_frame_us = Time.get_ticks_usec()
-		set_process(true)
-	else:
-		set_process(false)
+	apply_quality(graphics.read_level())
 	var hud := Splash.new()
 	hud.name = "Pausa"
 	add_child(hud)
