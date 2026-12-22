@@ -9,25 +9,21 @@ $GODOT_HEAD_INCLUDE
 html,body,canvas{margin:0;width:100%;height:100%;background:#090e17;color:#f7fbff;font:16px system-ui}
 canvas{display:block;outline:none;touch-action:none}
 #status{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 30%,#1b3444,#090e17 72%);text-align:center}
-.panel{width:min(86%,30rem)} h1{font-size:clamp(1.8rem,7vw,3.2rem);margin:0 0 1rem}
-p{color:#b8ccd4} #bytes{min-height:1.4em;font-variant-numeric:tabular-nums}
+.panel{width:min(78%,28rem)}
+p{color:#b8ccd4}
 progress{width:100%;height:.82rem;accent-color:#43d69d}
 button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7rem 1.3rem;border:0;border-radius:.5rem;cursor:pointer}
 [hidden]{display:none!important}
-#version{position:fixed;bottom:1rem;color:#91aab8;font-size:.85rem}
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="0">Tu navegador no admite el juego.</canvas>
 <div id="status">
   <div class="panel">
-    <h1>Cazando Pancitas</h1>
-    <p id="phase" role="status">Conectando…</p>
-    <progress id="progress" aria-label="Descarga del juego"></progress>
-    <p id="bytes" aria-hidden="true"></p>
+    <p id="phase" role="status" hidden></p>
+    <progress id="progress" aria-label="Carga del juego" max="100" value="0"></progress>
     <button id="retry" type="button" hidden>Reintentar</button>
   </div>
-  <span id="version"></span>
 </div>
 <noscript>Activá JavaScript para jugar.</noscript>
 <script>
@@ -36,28 +32,28 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
   const status = document.querySelector("#status");
   const phase = document.querySelector("#phase");
   const bar = document.querySelector("#progress");
-  const bytes = document.querySelector("#bytes");
   const retry = document.querySelector("#retry");
   const release = "__CAZANDO_RELEASE__";
   const compact = "__CAZANDO_COMPACT__";
   const compactBytes = Number("__CAZANDO_COMPACT_BYTES__");
-  if (!release.startsWith("__")) document.querySelector("#version").textContent = release;
+  const districtPack = "__CAZANDO_DISTRICT__";
+  const districtBytes = Number("__CAZANDO_DISTRICT_BYTES__");
+  status.dataset.release = release;
   const config = $GODOT_CONFIG;
   const start = performance.now();
   window.cazandoLoadTimings = {};
   const mark = name => (window.cazandoLoadTimings[name] = Math.round(performance.now() - start));
   const net = new Map();
   const expected = { "index.wasm": compactBytes || config.fileSizes["index.wasm"], main: config.fileSizes[config.mainPack || "index.pck"] };
-  const MB = n => (n / 1e6).toFixed(1).replace(".", ",");
   let ready = false, booted = false, failed = false;
-  let watchdog;
+  let watchdog, engine;
   const nativeFetch = window.fetch.bind(window);
   function fail(message) {
     if (ready || failed) return;
     failed = true;
     clearTimeout(watchdog);
     phase.textContent = message;
-    bytes.textContent = "";
+    phase.hidden = false;
     bar.hidden = true;
     retry.hidden = false;
   }
@@ -65,11 +61,8 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
     clearTimeout(watchdog);
     watchdog = setTimeout(() => fail("La carga se detuvo. Revisá la conexión o probá otro navegador."), 25000);
   }
-  function showPhase(label) {
-    if (failed) return;
-    phase.textContent = label;
-    bytes.textContent = "";
-    bar.removeAttribute("value");
+  function startupProgress(value) {
+    if (!failed) bar.value = Math.max(bar.value,value);
     heartbeat();
   }
   function transfer(key, done, total) {
@@ -78,12 +71,7 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
     const a = net.get("index.wasm") || [0, expected["index.wasm"] || 0];
     const b = net.get("main") || [0, expected.main || 0];
     const count = a[0] + b[0], size = a[1] + b[1];
-    phase.textContent = "Descargando el juego…";
-    if (size > 0) {
-      bar.max = size; bar.value = Math.min(count, size);
-      bytes.textContent = MB(count) + " de " + MB(size) + " MB";
-    }
-    heartbeat();
+    startupProgress(size > 0 ? 94*Math.min(count/size,1) : 0);
   }
   const fetchTracked = async (request, init, key, sizeHint) => {
     const res = await nativeFetch(request, init);
@@ -113,7 +101,7 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
           const encoded = new Uint8Array(await hit.arrayBuffer());
           if (encoded.length === compactBytes) {
             expected["index.wasm"] = 0;
-            showPhase("Leyendo el motor guardado…");
+            startupProgress(0);
             mark("motor_cache");
             return {encoded, cache, fromCache:true};
           }
@@ -178,13 +166,65 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
         } catch (_) {
           net.delete("index.wasm");
           expected["index.wasm"] = config.fileSizes["index.wasm"];
-          showPhase("Reconectando con el motor estándar…");
+          startupProgress(0);
         }
       }
       return fetchTracked(request, init, "index.wasm", config.fileSizes["index.wasm"]);
     }
     if (name.endsWith(".pck")) return fetchTracked(request, init, "main", expected.main);
     return nativeFetch(request, init);
+  };
+  const hasDistrict = districtBytes > 0 && /^district-[a-f0-9]{16}\.pck$/.test(districtPack);
+  let districtState = "idle", districtLoaded = 0, districtWanted = false;
+  function districtError() {
+    districtState = "failed";
+    if (!districtWanted) return;
+    phase.textContent = "No se pudo cargar la ciudad. Probá de nuevo.";
+    phase.hidden = false;
+    bar.hidden = true;
+    retry.hidden = false;
+  }
+  async function prefetchDistrict() {
+    if (!hasDistrict || districtState === "loading" || districtState === "ready") return;
+    districtState = "loading";
+    districtLoaded = 0;
+    mark("distrito_descarga_inicio");
+    const abort = new AbortController();
+    const deadline = setTimeout(() => abort.abort(),120000);
+    try {
+      const res = await nativeFetch(districtPack,{signal:abort.signal});
+      if (!res.ok || !res.body) throw Error("Distrito no disponible");
+      const stream = res.body.pipeThrough(new TransformStream({
+        transform(chunk,controller) {
+          districtLoaded += chunk.length;
+          if (districtWanted) bar.value = Math.min(88,88*districtLoaded/districtBytes);
+          controller.enqueue(chunk);
+        }
+      }));
+      const data = await new Response(stream).arrayBuffer();
+      if (data.byteLength !== districtBytes) throw Error("Distrito incompleto");
+      engine.copyToFS("/tmp/sano-district.pck",data);
+      districtState = "ready";
+      if (districtWanted) bar.value = 88;
+      mark("distrito_archivo_listo");
+    } catch (_) {
+      districtError();
+    } finally {
+      clearTimeout(deadline);
+    }
+  }
+  window.cazandoDistrict = action => {
+    if (action === "error") districtError();
+    if (action === "play" && hasDistrict) {
+      districtWanted = true;
+      phase.hidden = true;
+      bar.hidden = false;
+      retry.hidden = true;
+      status.hidden = false;
+      if (districtState !== "ready" && districtState !== "loading") void prefetchDistrict();
+      bar.value = districtState === "ready" ? 88 : Math.min(88,88*districtLoaded/districtBytes);
+    }
+    return districtState;
   };
   function finish() {
     if (!booted || ready || failed || !window.cazandoMenuReady) return;
@@ -193,7 +233,9 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
     window.fetch = nativeFetch;
     requestAnimationFrame(() => {
       window.cazandoReadyTime = performance.now();
+      bar.value = 100;
       status.hidden = true;
+      if (hasDistrict) setTimeout(prefetchDistrict,350);
     });
   }
   // Keep mobile music off the WebAssembly mixer and unlock it on the Jugar tap.
@@ -246,12 +288,14 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
     }
     if (key === "ciudad_lista") {
       window.cazandoCityReady = true;
+      districtWanted = false;
+      bar.value = 100;
       status.hidden = true;
       clearTimeout(watchdog);
       return;
     }
-    const stage = {preparacion:"Preparando el distrito…", edificios:"Armando la ciudad…", peatones:"Poblando las calles…"}[key];
-    if (stage) { status.hidden = false; showPhase(stage); }
+    const stage = {preparacion:90, edificios:94, peatones:98}[key];
+    if (stage) { status.hidden = false; bar.value = stage; }
   };
   retry.onclick = () => location.reload();
   const loader = document.createElement("script");
@@ -262,8 +306,8 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
     try {
       if (Engine.getMissingFeatures({threads:$GODOT_THREADS_ENABLED}).length)
         return fail("Este navegador no permite iniciar el juego. Probá Chrome, Edge o Firefox con WebGL 2.");
-      showPhase("Descargando el juego…");
-      await new Engine(config).startGame();
+      engine = new Engine(config);
+      await engine.startGame();
       booted = true;
       mark("motor_listo");
       finish();

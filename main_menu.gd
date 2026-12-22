@@ -115,6 +115,18 @@ func _start_game() -> void:
 		else:
 			# Request pointer lock during the gesture, before loading the district.
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if not ResourceLoader.exists("res://assets/peatones/humano_00_cerca.res"):
+			var browser := JavaScriptBridge.get_interface("window")
+			var state: Variant = browser.call("cazandoDistrict", "play")
+			while state == "loading":
+				await get_tree().process_frame
+				state = browser.call("cazandoDistrict", "state")
+			if state != "ready" or not ProjectSettings.load_resource_pack("/tmp/sano-district.pck", false):
+				browser.call("cazandoMusic", "stop")
+				browser.call("cazandoDistrict", "error")
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+				starting = false
+				return
 	var tree := get_tree()
 	var error := tree.change_scene_to_file("res://game_session.tscn")
 	if error != OK:

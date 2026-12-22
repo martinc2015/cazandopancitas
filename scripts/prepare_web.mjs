@@ -1,7 +1,8 @@
-import { readFileSync, writeFileSync, mkdirSync, cpSync, renameSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, cpSync, unlinkSync, readdirSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { splitDistrict } from "./split_pck.mjs";
 import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -35,13 +36,19 @@ replace("__CAZANDO_RELEASE__", "v" + meta.version + " · " + meta.date + " · " 
 replace("__CAZANDO_COMPACT__",filename);
 replace("__CAZANDO_COMPACT_BYTES__",String(compact.length));
 const pckPath = join(out,"index.pck");
-const pck = readFileSync(pckPath);
-const packName = "index-" + createHash("sha256").update(pck).digest("hex").slice(0,16) + ".pck";
-renameSync(pckPath,join(out,packName));
+const {first,later} = splitDistrict(readFileSync(pckPath));
+const packName = "index-" + createHash("sha256").update(first).digest("hex").slice(0,16) + ".pck";
+const districtName = "district-" + createHash("sha256").update(later).digest("hex").slice(0,16) + ".pck";
+writeFileSync(join(out,packName),first);
+writeFileSync(join(out,districtName),later);
+unlinkSync(pckPath);
+replace("__CAZANDO_DISTRICT__",districtName);
+replace("__CAZANDO_DISTRICT_BYTES__",String(later.length));
+console.log("Pack inicial:",first.length,"B; peatones diferidos:",later.length,"B");
 const configMarker = 'const config = {';
 if (!html.includes(configMarker) || !html.includes('"index.pck":')) throw Error("No está la configuración Godot");
 html = html.replace(configMarker,configMarker + '"mainPack":' + JSON.stringify(packName) + ',')
-  .replace('"index.pck":',JSON.stringify(packName) + ':')
+  .replace(/"index\.pck":\d+/,JSON.stringify(packName) + ":" + first.length)
   .replace('</head>','' +
     '<link rel="preload" as="fetch" href="' + packName + '" crossorigin="anonymous"></head>');
 writeFileSync(htmlPath,html);
