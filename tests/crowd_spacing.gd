@@ -38,7 +38,7 @@ func run() -> void:
 		assert(is_equal_approx(crowd.surface_height(Vector2(3.0,-6.0)),0.0))
 		assert(is_equal_approx(crowd.surface_height(Vector2(7.3,-30.0)),0.1455))
 		assert(is_equal_approx(crowd.surface_height(Vector2(16.0,-12.75)),0.29))
-		assert(overlaps <= 8 and crowd.walkers.size() == 636)
+		assert(overlaps <= 8 and crowd.walkers.size() == 900)
 		print("Alturas de calzada, vereda y mercado: OK; rutas y separación: OK")
 	else:
 		print("1.012 usa 0.160 m en calzada con cota 0.000 y en Mercado con cota 0.290 m.")

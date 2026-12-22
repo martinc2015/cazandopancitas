@@ -5,7 +5,8 @@ const BODY_BOUNDS := AABB(Vector3(-1.1, -0.25, -1.1), Vector3(2.2, 2.65, 2.2))
 const WALK_OFFSET := 7.70
 const DISTANT_DRAW_M := 56.0
 const BASE_PEDESTRIAN_COUNT := 528
-const EXTRA_PEDESTRIANS := 108
+const PREVIOUS_EXTRA := 108
+const EXTRA_PEDESTRIANS := 372
 const PEDESTRIAN_COUNT := BASE_PEDESTRIAN_COUNT + EXTRA_PEDESTRIANS
 const EXTRA_TARGET_STYLES := [0,2,4,12,16]
 # City geometry: road top 0, sidewalk top .1455, market podium top .29.
@@ -68,6 +69,15 @@ var previous_projection := Projection()
 func _style_for(serial: int) -> int:
 	if serial >= BASE_PEDESTRIAN_COUNT:
 		var extra := serial - BASE_PEDESTRIAN_COUNT
+		if extra >= PREVIOUS_EXTRA:
+			# One third of the new population is detectable; keep the other
+			# characters varied, without diluting the previous target ratio.
+			var added := extra - PREVIOUS_EXTRA
+			if added % 3 == 0:
+				return EXTRA_TARGET_STYLES[int(added / 3) % EXTRA_TARGET_STYLES.size()]
+			if added % 3 == 1 and int(added / 3) % 3 == 0:
+				return [6,8,10,14,18][int(added / 9) % 5]
+			return 1 + (added * 7 % (VARIANTS / 2)) * 2
 		# Add five targets per nine extra walkers, across every route group.
 		var slot := extra * 4 % 9
 		if slot < EXTRA_TARGET_STYLES.size():
@@ -81,15 +91,26 @@ func _route_for(serial: int) -> Dictionary:
 	# Same safe sidewalk network; pick a different set of outgoing lanes per session.
 	var extra := serial - BASE_PEDESTRIAN_COUNT
 	var base := 0
-	if extra < 48:
+	if extra >= PREVIOUS_EXTRA:
+		var added := extra - PREVIOUS_EXTRA
+		# Spread the denser crowd across the long, already validated lanes;
+		# leave the short market and crossings at their existing population.
+		if added < 56:
+			base = (added*53 + route_shift.x + 17) % 144
+		elif added < 200:
+			base = 144 + ((added-56)*37 + route_shift.y + 29) % 208
+		else:
+			base = 352 + ((added-200)*33 + route_shift.z + 13) % 104
+	elif extra < 48:
 		base = (extra*37 + route_shift.x) % 144
 	elif extra < 96:
 		base = 144 + ((extra-48)*17 + route_shift.y) % 208
 	else:
 		base = 352 + ((extra-96)*17 + route_shift.z) % 104
 	var route := route_at(base)
-	var stride := float(route.hi-route.lo) / (18.0 if extra < 48 else 13.0)
-	route.at = clampf(route.at+stride*route_rng.randf_range(0.42,0.49),route.lo+0.3,route.hi-0.3)
+	var stride := float(route.hi-route.lo) / (18.0 if base < 144 else 13.0)
+	var phase := route_rng.randf_range(0.42,0.49) if extra < PREVIOUS_EXTRA else route_rng.randf_range(-0.40,-0.30)
+	route.at = clampf(route.at+stride*phase,route.lo+0.3,route.hi-0.3)
 	route.speed += route_rng.randf_range(-0.055,0.055)
 	return route
 

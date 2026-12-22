@@ -20,7 +20,7 @@ func run():
 	for level in 3:
 		city.graphics.apply(city,level)
 		print("profile ",city.graphics.LABELS[level]," msaa ",root.msaa_3d," LOD ",crowd.lod_distances)
-		if crowd.walkers.size()!=636 or crowd.batches.size()!=60 or root.msaa_3d!=city.graphics.WINDOWS[level][5]:
+		if crowd.walkers.size()!=900 or crowd.batches.size()!=60 or root.msaa_3d!=city.graphics.WINDOWS[level][5]:
 			push_error("Perfil o población incorrectos")
 			quit(1)
 			return

@@ -16,7 +16,7 @@ func run() -> void:
 	var detector = city.get_node("Deteccion")
 	var crowd = city.get_node("Peatones")
 	var player = city.get_node("Explorador")
-	check(crowd.walkers.size() == 636, "636 peatones")
+	check(crowd.walkers.size() == 900, "900 peatones")
 	check(crowd.VARIANTS == 20, "20 perfiles")
 	var ids := {}
 	crowd.set_physics_process(false)
@@ -27,6 +27,7 @@ func run() -> void:
 	var eligible_count := 0
 	var triple_count := 0
 	var extra_men := 0
+	var extra_covered := 0
 	var extra_by_region := {}
 	var extra_styles := {}
 	var categories := {}
@@ -37,6 +38,8 @@ func run() -> void:
 		check(crowd.STREET_STYLES[mini(3,int(npc.gait.b*4.0))] == npc.street_style, "Street style channel")
 		if npc.serial >= crowd.BASE_PEDESTRIAN_COUNT and npc.presentation == "hombre":
 			extra_men += 1
+		if npc.serial >= crowd.BASE_PEDESTRIAN_COUNT and npc.presentation == "mujer" and not detector.eligible(npc):
+			extra_covered += 1
 		var bits := roundi(npc.gait.a * 128)
 		check(bool(bits & 64) == npc.pancita_visible and bool(bits & 32) == npc.abdomen_plano
 			and bool(bits & 16) == npc.abdominales, "Tipo de abdomen enviado al shader")
@@ -52,14 +55,14 @@ func run() -> void:
 			if detector._triple(npc):
 				triple_count += 1
 			check(npc.type % 2 == 0 and crowd.GARMENTS[npc.type] == "deportivo", "Atributos y ropa coinciden")
-	check(ids.size() == 636, "Identificadores únicos")
+	check(ids.size() == 900, "Identificadores únicos")
 	check(looks.size() == 4 and looks.values().min() > 50, "Four street styles represented")
 	print("Estilos: ", looks)
-	check(eligible_count == 193 and extra_men == 48, "193 objetivos y 48 hombres adicionales")
+	check(eligible_count == 281 and extra_men == 194 and extra_covered == 30, "281 objetivos, 194 hombres y 30 mujeres cubiertas adicionales")
 	check(triple_count == 4 and categories.size() == 8 and categories.values().min() == 4, "Triple is the rarest")
 	check(extra_styles.size() == 5 and extra_by_region.size() == 3
-		and extra_by_region.get("centro",0) >= 25, "Nuevos objetivos repartidos, incluso en el centro")
-	print("193 objetivos, 4 triples; nuevos por zona: ", extra_by_region)
+		and extra_by_region.get("centro",0) >= 45, "Nuevos objetivos repartidos, incluso en el centro")
+	print("281 objetivos, 4 triples; nuevos por zona: ", extra_by_region)
 	var example: Dictionary = crowd.walkers[0]
 	var sample: Dictionary = example.duplicate()
 	sample.adult = true

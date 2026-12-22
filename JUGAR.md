@@ -1,6 +1,6 @@
 # Cazando Pancitas · Distrito 01
 
-Prototipo de exploración urbana en primera persona. Mantené la mirada en el abdomen visible de un objetivo de frente durante un segundo, a 15 metros o menos. El aro verde muestra el progreso. Si perdés la línea de visión, el aro vuelve a empezar. Cada peatón suma una sola vez por partida. La ciudad mide aproximadamente 208 × 208 m (16 manzanas); 636 peatones recorren las veredas, las calles laterales, el mercado y los pasos peatonales. Se dibujan a medida que el jugador se acerca y se desvanecen al atravesarlos.
+Prototipo de exploración urbana en primera persona. Mantené la mirada en el abdomen visible de un objetivo de frente durante un segundo, a 15 metros o menos. El aro verde muestra el progreso. Si perdés la línea de visión, el aro vuelve a empezar. Cada peatón suma una sola vez por partida. La ciudad mide aproximadamente 208 × 208 m (16 manzanas); 900 peatones recorren las veredas, las calles laterales, el mercado y los pasos peatonales. Se dibujan a medida que el jugador se acerca y se desvanecen al atravesarlos.
 
 ## Abrirlo
 

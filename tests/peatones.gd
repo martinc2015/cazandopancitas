@@ -36,7 +36,7 @@ func run() -> void:
 	player = city.get_node("Explorador")
 	crowd = city.get_node("Peatones")
 	player.locked = true
-	check(crowd.walkers.size() == 636, "Se mantienen exactamente 636 peatones")
+	check(crowd.walkers.size() == 900, "Se mantienen exactamente 900 peatones")
 	look(player.rotation.y / 0.0022)
 	await step(8)
 	var initial := player.global_position
