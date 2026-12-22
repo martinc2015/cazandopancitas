@@ -5,8 +5,9 @@ const BODY_BOUNDS := AABB(Vector3(-1.1, -0.25, -1.1), Vector3(2.2, 2.65, 2.2))
 const WALK_OFFSET := 7.70
 const DISTANT_DRAW_M := 56.0
 const BASE_PEDESTRIAN_COUNT := 528
-const EXTRA_MEN := 108
-const PEDESTRIAN_COUNT := BASE_PEDESTRIAN_COUNT + EXTRA_MEN
+const EXTRA_PEDESTRIANS := 108
+const PEDESTRIAN_COUNT := BASE_PEDESTRIAN_COUNT + EXTRA_PEDESTRIANS
+const EXTRA_TARGET_STYLES := [0,2,4,12,16]
 # City geometry: road top 0, sidewalk top .1455, market podium top .29.
 const PAVEMENT := 0.1455
 const MARKET_TOP := 0.29
@@ -66,7 +67,12 @@ var previous_projection := Projection()
 
 func _style_for(serial: int) -> int:
 	if serial >= BASE_PEDESTRIAN_COUNT:
-		return 1 + ((serial - BASE_PEDESTRIAN_COUNT) * 7 % (VARIANTS / 2)) * 2
+		var extra := serial - BASE_PEDESTRIAN_COUNT
+		# Add five targets per nine extra walkers, across every route group.
+		var slot := extra * 4 % 9
+		if slot < EXTRA_TARGET_STYLES.size():
+			return EXTRA_TARGET_STYLES[(slot + int(extra / 9)) % EXTRA_TARGET_STYLES.size()]
+		return 1 + (extra * 7 % (VARIANTS / 2)) * 2
 	return (serial*9+int(serial/VARIANTS)*7) % VARIANTS
 
 func _route_for(serial: int) -> Dictionary:
@@ -434,7 +440,7 @@ func abdomen_details(serial: int, visible: bool) -> Dictionary:
 	var pierce := int(roll/11.0) % 4 if visible and roll % 7 < 4 else 0
 	var ink := int(roll/61.0) % 4 if visible and roll % 10 < 5 else 0
 	# Keep the rare triple on just four of the base city's genuine candidates.
-	if athletic and pierce > 0 and ink > 0 and int(roll/101.0) % 8 >= 4:
+	if athletic and pierce > 0 and ink > 0 and (serial >= BASE_PEDESTRIAN_COUNT or int(roll/101.0) % 8 >= 4):
 		if serial % 2 == 0:
 			ink = 0
 		else:

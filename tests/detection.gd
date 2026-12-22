@@ -27,13 +27,15 @@ func run() -> void:
 	var eligible_count := 0
 	var triple_count := 0
 	var extra_men := 0
+	var extra_by_region := {}
+	var extra_styles := {}
 	var categories := {}
 	var looks := {}
 	for npc in crowd.walkers:
 		ids[npc.serial] = true
 		looks[npc.street_style] = looks.get(npc.street_style,0)+1
 		check(crowd.STREET_STYLES[mini(3,int(npc.gait.b*4.0))] == npc.street_style, "Street style channel")
-		if npc.serial >= 528 and npc.presentation == "hombre":
+		if npc.serial >= crowd.BASE_PEDESTRIAN_COUNT and npc.presentation == "hombre":
 			extra_men += 1
 		var bits := roundi(npc.gait.a * 128)
 		check(bool(bits & 64) == npc.pancita_visible and bool(bits & 32) == npc.abdomen_plano
@@ -42,6 +44,9 @@ func run() -> void:
 			"Accesorios enviados al shader")
 		if detector.eligible(npc):
 			eligible_count += 1
+			if npc.serial >= crowd.BASE_PEDESTRIAN_COUNT:
+				extra_by_region[npc.region] = extra_by_region.get(npc.region,0)+1
+				extra_styles[npc.type] = true
 			var combo_key := int(npc.abdominales)*4 + int(npc.piercing!="")*2 + int(npc.tatuaje!="")
 			categories[combo_key] = categories.get(combo_key,0)+1
 			if detector._triple(npc):
@@ -50,9 +55,11 @@ func run() -> void:
 	check(ids.size() == 636, "Identificadores únicos")
 	check(looks.size() == 4 and looks.values().min() > 50, "Four street styles represented")
 	print("Estilos: ", looks)
-	check(eligible_count == 133 and extra_men == 108, "Same objectives + 108 men")
+	check(eligible_count == 193 and extra_men == 48, "193 objetivos y 48 hombres adicionales")
 	check(triple_count == 4 and categories.size() == 8 and categories.values().min() == 4, "Triple is the rarest")
-	print("133 objetivos, 4 triples, 108 hombres extra")
+	check(extra_styles.size() == 5 and extra_by_region.size() == 3
+		and extra_by_region.get("centro",0) >= 25, "Nuevos objetivos repartidos, incluso en el centro")
+	print("193 objetivos, 4 triples; nuevos por zona: ", extra_by_region)
 	var example: Dictionary = crowd.walkers[0]
 	var sample: Dictionary = example.duplicate()
 	sample.adult = true
