@@ -7,6 +7,7 @@ var from_pause := false
 var pause_panel: CenterContainer
 var resume: Button
 var shade: ColorRect
+var game_title: Label
 var cross: Label
 var bottom: Label
 var touch: Touch
@@ -27,9 +28,11 @@ func _ready() -> void:
 	stack.add_theme_constant_override("separation", 15)
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cent.add_child(stack)
-	for item in [["N U E V O   D I S T R I T O     /     0 1", 16, Color("#6cebf1")], ["CAZANDO PANCITAS", 48, Color("#f0f6f7")], ["Exploración urbana en primera persona", 20, Color("#a5bccb")], [("Clic para mirar y jugar" if OS.has_feature("web") else "Volvé a la ventana para retomar"), 24, Color("#ffd78a")], ["F2  ·  Opciones gráficas    /    WASD o flechas  ·  Ratón para mirar  ·  Shift para correr / Ctrl o C para agacharte / Espacio para saltar  ·  Esc para pausar", 15, Color("#bcd3df")]]:
+	for item in [["N U E V O   D I S T R I T O     /     0 1", 16, Color("#6cebf1")], [("CAZANDO TOMBOYS" if get_parent().tomboy_mode else "CAZANDO PANCITAS"), 48, Color("#f0f6f7")], ["Exploración urbana en primera persona", 20, Color("#a5bccb")], [("Clic para mirar y jugar" if OS.has_feature("web") else "Volvé a la ventana para retomar"), 24, Color("#ffd78a")], ["F2  ·  Opciones gráficas    /    WASD o flechas  ·  Ratón para mirar  ·  Shift para correr / Ctrl o C para agacharte / Espacio para saltar  ·  Esc para pausar", 15, Color("#bcd3df")]]:
 		var label := Label.new()
 		label.text = item[0]
+		if item[1] == 48:
+			game_title = label
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.add_theme_font_size_override("font_size", item[1])

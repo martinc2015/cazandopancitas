@@ -23,6 +23,7 @@ func run() -> void:
 		await physics_frame
 	var city = current_scene.get_node("Distrito")
 	var detector = city.get_node("Deteccion")
+	check(root.title == "Cazando Tomboys" and city.get_node("Pausa").game_title.text == "CAZANDO TOMBOYS", "Título DLC")
 	var crowd = city.get_node("Peatones")
 	var player = city.get_node("Explorador")
 	check(city.tomboy_mode and detector.tomboy_mode and detector.max_distance == 22.0 and crowd.sight_range == 23.0,"DLC en la misma ciudad")
@@ -112,12 +113,14 @@ func run() -> void:
 	await create_timer(0.25).timeout
 	city.get_node("Pausa")._return_to_menu()
 	await scene_changed
+	check(root.title == ProjectSettings.get_setting("application/config/name"), "Título restaurado al volver a portada")
 	current_scene.get_node("Jugar").pressed.emit()
 	await scene_changed
 	for frame in 5:
 		await physics_frame
 	city = current_scene.get_node("Distrito")
 	detector = city.get_node("Deteccion")
+	check(city.get_node("Pausa").game_title.text == "CAZANDO PANCITAS", "Título modo original")
 	check(not city.tomboy_mode and not detector.tomboy_mode and detector.total == 0 and detector.max_distance == 15.0, "Jugar conserva reglas y puntos propios")
 	check(city.get_node("Peatones").sight_range == 16.0,"Jugar conserva rango original")
 	city.get_node("Pausa")._return_to_menu()

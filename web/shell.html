@@ -21,7 +21,7 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
 <canvas id="canvas" tabindex="0">Tu navegador no admite el juego.</canvas>
 <div id="status">
   <div class="panel">
-    <h1>Cazando Pancitas</h1>
+    <h1 id="game-title">Cazando Pancitas</h1>
     <p id="phase" role="status" hidden></p>
     <progress id="progress" aria-label="Carga del juego" max="100" value="0"></progress>
     <button id="retry" type="button" hidden>Reintentar</button>
@@ -288,9 +288,15 @@ button{font:inherit;font-weight:700;color:#09251c;background:#43d69d;padding:.7r
     else resumeMobileMusic();
   });
   window.addEventListener("pagehide", () => window.cazandoMusic("stop"));
+  window.cazandoSetMode = mode => {
+    const title = mode === "dlc" ? "Cazando Tomboys" : "Cazando Pancitas";
+    document.title = title;
+    document.querySelector("#game-title").textContent = title;
+  };
   window.cazandoLoadStage = key => {
     mark(key);
     if (key === "portada") {
+      window.cazandoSetMode("original");
       window.cazandoMusic("stop");
       window.cazandoMenuReady = true;
       window.cazandoCityReady = false;

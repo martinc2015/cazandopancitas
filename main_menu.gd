@@ -11,7 +11,13 @@ var cover_view: TextureRect
 var play: Button
 var footer: Label
 
+func _set_game_title(tomboy_mode: bool) -> void:
+	get_window().title = "Cazando Tomboys" if tomboy_mode else str(ProjectSettings.get_setting("application/config/name"))
+	if OS.has_feature("web"):
+		JavaScriptBridge.get_interface("window").call("cazandoSetMode", "dlc" if tomboy_mode else "original")
+
 func _ready() -> void:
+	_set_game_title(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if OS.has_feature("web") and Touch.enabled():
 		Engine.max_fps = 60
@@ -116,6 +122,7 @@ func _start_game(tomboy_mode := false) -> void:
 	if starting:
 		return
 	starting = true
+	_set_game_title(tomboy_mode)
 	if OS.has_feature("web"):
 		if Touch.enabled():
 			JavaScriptBridge.get_interface("window").call("cazandoMusic", "start")
@@ -143,6 +150,7 @@ func _start_game(tomboy_mode := false) -> void:
 		if OS.has_feature("web") and Touch.enabled():
 			JavaScriptBridge.get_interface("window").call("cazandoMusic", "stop")
 		starting = false
+		_set_game_title(false)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		push_error("No se pudo abrir el distrito: %s" % error_string(error))
 		return
