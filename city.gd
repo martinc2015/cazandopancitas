@@ -69,7 +69,7 @@ func _ready() -> void:
 		var people = load("res://crowd.gd").new()
 		people.name = "Peatones"
 		people.navigation = pedestrian_paths
-		people.sight_range = 23.0 if tomboy_mode else people.SIGHT_RANGE
+		people.sight_range = Detection.DLC_DISTANCE + 1.0 if tomboy_mode else people.SIGHT_RANGE
 		add_child(people)
 		if OS.has_feature("web"):
 			await people.setup(player)

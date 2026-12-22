@@ -26,14 +26,14 @@ func run() -> void:
 	check(root.title == "Cazando Tomboys" and city.get_node("Pausa").game_title.text == "CAZANDO TOMBOYS", "Título DLC")
 	var crowd = city.get_node("Peatones")
 	var player = city.get_node("Explorador")
-	check(city.tomboy_mode and detector.tomboy_mode and detector.max_distance == 22.0 and crowd.sight_range == 23.0,"DLC en la misma ciudad")
+	check(city.tomboy_mode and detector.tomboy_mode and detector.max_distance == 18.0 and crowd.sight_range == 19.0,"DLC en la misma ciudad")
 	var count := 0
 	var covered := 0
 	var sample: Dictionary = {}
 	for npc in crowd.walkers:
 		if detector.eligible(npc):
 			count += 1
-			check(npc.type in [6,12] and detector.value(npc) == 200,"Pelo corto auténtico, 200 puntos")
+			check(npc.type in [6,12] and detector.value(npc) == 1,"Pelo corto auténtico, una detección")
 			if not npc.pancita_visible:
 				covered += 1
 				if sample.is_empty():
@@ -53,15 +53,15 @@ func run() -> void:
 	sample.tall = 1.0
 	sample.wide = 1.0
 	sample.yaw = 0.0
-	player.position = Vector3(0,0,-20)
+	player.position = Vector3(0,0,-17)
 	player.head.rotation.x = 0
 	player.rotation.y = PI
 	await physics_frame
-	check(detector.visible_candidate(sample,player.camera),"Detección DLC a 20 m")
-	player.position.z = -23
+	check(detector.visible_candidate(sample,player.camera),"Detección DLC a 17 m")
+	player.position.z = -19
 	await physics_frame
-	check(not detector.visible_candidate(sample,player.camera),"Límite 22 m")
-	player.position.z = -20
+	check(not detector.visible_candidate(sample,player.camera),"Límite 18 m")
+	player.position.z = -17
 	await physics_frame
 	sample.pelo_corto = false
 	check(not detector.visible_candidate(sample,player.camera),"Pelo largo no detectado")
@@ -94,10 +94,10 @@ func run() -> void:
 	detector._process(0.99)
 	check(detector.total == 0 and detector.marker_ready and detector.marker_box.size.y > 0,"Recuadro completo y tiempo de mirada")
 	detector._process(0.02)
-	check(detector.total == 200 and detector.alert_points == 200 and detector.scored.size() == 1,"Premio DLC")
+	check(detector.total == 1 and detector.alert_points == 1 and detector.scored.size() == 1,"Premio DLC")
 	detector._process(1.1)
 	detector._confirm(sample)
-	check(detector.total == 200,"No duplica el premio")
+	check(detector.total == 1,"No duplica el premio")
 	detector.sound.stop()
 	await create_timer(0.15).timeout
 	detector.configure_input(true)
@@ -105,9 +105,20 @@ func run() -> void:
 	sample.serial += 10
 	detector._process(0.06)
 	detector._process(0.64)
-	check(detector.total == 200,"Táctil conserva el tiempo de mirada")
+	check(detector.total == 1,"Táctil conserva el tiempo de mirada")
 	detector._process(0.02)
-	check(detector.total == 400 and detector.scored.size() == 2,"DLC táctil: 200 puntos a los 0.65 s")
+	check(detector.total == 2 and detector.scored.size() == 2,"DLC táctil: una detección a los 0.65 s")
+	detector.sound.stop()
+	await create_timer(0.15).timeout
+	var third := sample.duplicate()
+	third.serial += 10
+	crowd.nearby.clear()
+	crowd.nearby.append(third)
+	detector._process(0.06)
+	detector._process(0.66)
+	check(detector.total == 3 and detector.scored.size() == 3 and detector.alert_points == 1,"Contador 1, 2, 3")
+	detector._confirm(third)
+	check(detector.total == 3,"No duplica tercera detección")
 	detector.sound.stop()
 	current_scene.get_node("Musica").stop()
 	await create_timer(0.25).timeout

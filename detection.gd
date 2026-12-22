@@ -3,8 +3,8 @@ extends CanvasLayer
 const Sight := preload("res://pedestrian_sight.gd")
 const HINT_PATH := "user://gaze_hint_seen"
 const MAX_DISTANCE := 15.0
-const DLC_DISTANCE := 22.0
-const DLC_POINTS := 200
+const DLC_DISTANCE := 18.0
+const DLC_POINTS := 1
 const DLC_HINT_PATH := "user://tomboy_hint_seen"
 const HOLD_SECONDS := 1.0
 const TOUCH_HOLD_SECONDS := 0.65
@@ -251,7 +251,7 @@ func _draw_overlay() -> void:
 	var dark := Color("#071019dd")
 	overlay.draw_circle(center, 2.1, Color("#eafff1"))
 	var font := ThemeDB.fallback_font
-	var score := ("TOMBOY  %d" if tomboy_mode else "PUNTOS  %d") % roundi(displayed)
+	var score := ("TOMBOYS  %d" if tomboy_mode else "PUNTOS  %d") % roundi(displayed)
 	var origin := Vector2(overlay.size.x - 254, 34)
 	overlay.draw_string_outline(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, 6, dark)
 	overlay.draw_string(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, green)
