@@ -160,6 +160,10 @@ func run() -> void:
 		check(relative_height >= 0.93 and relative_height <= 1.24,"Quesito flotante a la altura del abdomen")
 		check(Vector2(npc.position.x,npc.position.z).distance_to(npc.curve.sample_baked(npc.travel)) < 0.001,"Quesito en ruta segura")
 	check(ids.size() == 72,"IDs únicos")
+	player = city.get_node("Explorador")
+	for npc in cheese.targets:
+		var separation := Vector2(npc.position.x,npc.position.z).distance_to(Vector2(player.global_position.x,player.global_position.z))
+		check(separation > 19.0,"No hay quesitos regalados al iniciar")
 	for npc in crowd.walkers:
 		check(not detector.eligible(npc) and detector.value(npc) == 0,"Peatones no cuentan en DLC2")
 	var before: Vector3 = cheese.targets[0].position
@@ -167,7 +171,7 @@ func run() -> void:
 		await physics_frame
 	check(cheese.targets[0].position.distance_to(before) > 0.1,"Quesito en movimiento")
 	check(cheese.meshes.size() == 72 and cheese.visible_count > 0,"Quesos renderizados con malla compartida")
-	check(is_equal_approx(cheese.render_basis(0.0).get_scale().x,0.5),"Quesito a la mitad de la escala anterior")
+	check(is_equal_approx(cheese.render_basis(0.0).get_scale().x,0.25),"Quesito a la mitad de la escala anterior")
 	for i in cheese.meshes.size():
 		if cheese.meshes[i].visible:
 			check(cheese.meshes[i].position.distance_to(cheese.targets[i].position) < 0.001 and cheese.meshes[i].mesh == cheese.meshes[0].mesh,"Geometría y detección alineadas")

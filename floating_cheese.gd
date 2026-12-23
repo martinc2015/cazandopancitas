@@ -4,7 +4,9 @@ extends Node3D
 const Crowd := preload("res://crowd.gd")
 const COUNT := 72
 const FIRST_ID := 10000
-const SIZE_SCALE := 0.5
+const SIZE_SCALE := 0.25
+const CENTRAL_COUNT := 16
+const SPAWN_CLEARANCE := 20.0
 # Float at roughly the pedestrian navel (about 1.07 m above the pavement).
 const HOVER_MIN := 1.02
 const HOVER_MAX := 1.15
@@ -28,25 +30,25 @@ func setup(the_player: Node3D, people: Crowd) -> void:
 		rng.randomize()
 	# Select from the validated city routes (central, side streets, perimeter).
 	# Reuse their baked curves, but offset starting distances and pace.
+	var start := Vector2(player.global_position.x,player.global_position.z)
 	for i in COUNT:
-		var serial := (i*17 + rng.randi_range(0,7)) % 144 if i < 28 else 144 + ((i*23 + rng.randi_range(0,13)) % 312)
+		# Fewer targets in the central circuit; more on the side streets.
+		var serial := (i*17 + rng.randi_range(0,7)) % 144 if i < CENTRAL_COUNT else 144 + ((i*23 + rng.randi_range(0,13)) % 312)
 		var source: Dictionary = people.walkers[serial]
 		var curve: Curve2D = source.curve
 		var length: float = source.length
 		var phase := rng.randf_range(0,TAU)
+		var travel := fposmod(float(source.travel)+rng.randf_range(1.5,5.0),length)
+		# No guaranteed starter targets in immediate view or scoring range.
+		# Shift only at setup, then walk naturally along the same safe curve.
+		for attempt in ceili(length / 2.0):
+			if curve.sample_baked(travel).distance_squared_to(start) >= SPAWN_CLEARANCE*SPAWN_CLEARANCE:
+				break
+			travel = fposmod(travel+2.0,length)
 		var item := {"serial":FIRST_ID+i,"quesito":true,"curve":curve,"length":length,
-			"travel":fposmod(float(source.travel)+rng.randf_range(1.5,5.0),length),
+			"travel":travel,
 			"speed":rng.randf_range(0.84,1.24),"phase":phase,
 			"hover":rng.randf_range(HOVER_MIN,HOVER_MAX),"position":Vector3.ZERO}
-		# Two visible starters on the same sidewalk circuit make the
-		# objective discoverable immediately, without placing static items.
-		if i < 2:
-			var starter: Dictionary = people.walkers[1]
-			var path: Curve2D = starter.curve
-			item.curve = path
-			item.length = starter.length
-			item.travel = path.get_closest_offset(Vector2(7.7,12.0-float(i)*10.0))
-			item.hover = 1.10 if i == 0 else 1.05
 		targets.append(item)
 	var shared := _cheese_mesh()
 	for item in targets:
