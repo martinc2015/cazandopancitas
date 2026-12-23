@@ -4,7 +4,7 @@ extends Node3D
 const Crowd := preload("res://crowd.gd")
 const COUNT := 72
 const FIRST_ID := 10000
-const SIZE_SCALE := 2.0
+const SIZE_SCALE := 1.0
 const RADIUS := 0.57 * SIZE_SCALE
 const DRAW_RANGE := 45.0
 const SIGHT_RANGE := 19.0

@@ -166,7 +166,7 @@ func run() -> void:
 		await physics_frame
 	check(cheese.targets[0].position.distance_to(before) > 0.1,"Quesito en movimiento")
 	check(cheese.meshes.size() == 72 and cheese.visible_count > 0,"Quesos renderizados con malla compartida")
-	check(is_equal_approx(cheese.render_basis(0.0).get_scale().x,2.0),"Quesito doble de grande")
+	check(is_equal_approx(cheese.render_basis(0.0).get_scale().x,1.0),"Quesito a escala reducida")
 	for i in cheese.meshes.size():
 		if cheese.meshes[i].visible:
 			check(cheese.meshes[i].position.distance_to(cheese.targets[i].position) < 0.001 and cheese.meshes[i].mesh == cheese.meshes[0].mesh,"Geometría y detección alineadas")
