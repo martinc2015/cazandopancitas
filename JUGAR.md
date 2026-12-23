@@ -53,4 +53,4 @@ godot --headless --path . --script res://tests/menu_smoke.gd
 
 Desde la portada, DLC abre el mismo distrito con los mismos 900 peatones. Buscá personajes femeninos adultos de pelo corto (bob o afro corto), apuntando al cuerpo completo a un máximo de 18 m. El contador TOMBOYS aumenta de uno en uno por personaje encontrado, sin repeticiones; los atributos del abdomen no influyen. Jugar conserva sus reglas y puntaje originales.
 
-DLC2 abre Cazando Quesitos, por ahora con las mismas reglas de detección y contador que DLC.
+DLC2 abre Cazando Quesitos: buscá 72 quesos flotantes que recorren la ciudad junto a los 900 peatones. Miralos hasta completar el recuadro a 18 m o menos. El contador QUESITOS suma uno por objetivo único. Los personajes no cuentan en este modo.

@@ -28,6 +28,7 @@ func run() -> void:
 	check(root.title == "Cazando Tomboys" and city.get_node("Pausa").game_title.text == "CAZANDO TOMBOYS", "Título DLC")
 	var crowd = city.get_node("Peatones")
 	var player = city.get_node("Explorador")
+	check(not city.has_node("Quesitos") and not detector.cheese_mode,"DLC original no tiene quesitos")
 	check(city.tomboy_mode and detector.tomboy_mode and detector.max_distance == 18.0 and crowd.sight_range == 19.0,"DLC en la misma ciudad")
 	var count := 0
 	var covered := 0
@@ -134,6 +135,7 @@ func run() -> void:
 	city = current_scene.get_node("Distrito")
 	detector = city.get_node("Deteccion")
 	check(city.get_node("Pausa").game_title.text == "CAZANDO PANCITAS", "Título modo original")
+	check(not city.has_node("Quesitos") and not detector.cheese_mode,"Jugar no tiene quesitos")
 	check(not city.tomboy_mode and not detector.tomboy_mode and detector.total == 0 and detector.max_distance == 15.0, "Jugar conserva reglas y puntos propios")
 	check(city.get_node("Peatones").sight_range == 16.0,"Jugar conserva rango original")
 	city.get_node("Pausa")._return_to_menu()
@@ -146,13 +148,78 @@ func run() -> void:
 	city = current_scene.get_node("Distrito")
 	detector = city.get_node("Deteccion")
 	check(root.title == "Cazando Quesitos" and city.get_node("Pausa").game_title.text == "CAZANDO QUESITOS", "Título DLC2")
-	check(city.game_mode == "dlc2" and detector.tomboy_mode and detector.max_distance == 18.0 and detector.total == 0,"DLC2 replica el primer DLC")
-	var same_count := 0
-	for npc in city.get_node("Peatones").walkers:
-		if detector.eligible(npc):
-			same_count += 1
-			check(detector.value(npc) == 1,"DLC2 conserva el contador")
-	check(same_count == count,"DLC2 conserva los objetivos")
+	check(city.game_mode == "dlc2" and detector.cheese_mode and not detector.tomboy_mode and detector.max_distance == 18.0 and detector.total == 0,"DLC2 detecta quesitos")
+	var cheese = city.get_node("Quesitos")
+	crowd = city.get_node("Peatones")
+	check(cheese.targets.size() == 72 and crowd.walkers.size() == 900, "72 quesitos además de 900 peatones")
+	var ids := {}
+	for npc in cheese.targets:
+		ids[npc.serial] = true
+		check(detector.eligible(npc) and detector.value(npc) == 1,"Quesito único, un punto")
+		check(npc.position.y > 1.0 and npc.position.y < 2.4,"Quesito flotante")
+		check(Vector2(npc.position.x,npc.position.z).distance_to(npc.curve.sample_baked(npc.travel)) < 0.001,"Quesito en ruta segura")
+	check(ids.size() == 72,"IDs únicos")
+	for npc in crowd.walkers:
+		check(not detector.eligible(npc) and detector.value(npc) == 0,"Peatones no cuentan en DLC2")
+	var before: Vector3 = cheese.targets[0].position
+	for frame in 20:
+		await physics_frame
+	check(cheese.targets[0].position.distance_to(before) > 0.1,"Quesito en movimiento")
+	check(cheese.instances.instance_count == 72 and cheese.instances.visible_instance_count > 0,"Quesos renderizados por lote")
+	# Isolate one cheese to verify distance, pedestrian occlusion, hold and dedup.
+	player = city.get_node("Explorador")
+	player.set_physics_process(false)
+	crowd.set_physics_process(false)
+	crowd.set_process(false)
+	crowd.nearby.clear()
+	cheese.set_physics_process(false)
+	detector.set_process(false)
+	var target_cheese: Dictionary = cheese.targets[0].duplicate()
+	target_cheese.position = Vector3(0,1.3,0)
+	player.position = Vector3(0,0,-17)
+	player.rotation.y = PI
+	player.head.rotation.x = 0
+	await physics_frame
+	check(detector.visible_candidate(target_cheese,player.camera),"Quesito visible a 17 m")
+	player.position.z = -19
+	await physics_frame
+	check(not detector.visible_candidate(target_cheese,player.camera),"Quesito fuera de alcance")
+	player.position.z = -6
+	await physics_frame
+	var guard: Dictionary = crowd.walkers[0].duplicate()
+	guard.serial = 7890
+	guard.render_pos = Vector2(0,-3)
+	guard.floor_y = 0.0
+	guard.yaw = 0.0
+	crowd.nearby.append(guard)
+	check(not detector.visible_candidate(target_cheese,player.camera),"Peatón tapa quesito")
+	crowd.nearby.clear()
+	cheese.nearby.clear()
+	cheese.nearby.append(target_cheese)
+	player.locked = true
+	detector._process(0.06)
+	detector._process(0.99)
+	check(detector.total == 0 and detector.marker_ready,"Se mantiene un segundo de mirada")
+	detector._process(0.02)
+	check(detector.total == 1 and detector.alert_points == 1,"Detecta quesito")
+	detector._confirm(target_cheese)
+	check(detector.total == 1,"No duplica quesito")
+	detector.sound.stop()
+	await create_timer(0.15).timeout
+	player.touch_mode = true
+	detector.configure_input(true)
+	var second: Dictionary = target_cheese.duplicate()
+	second.serial += 1
+	cheese.nearby.clear()
+	cheese.nearby.append(second)
+	detector._process(0.06)
+	detector._process(0.64)
+	check(detector.total == 1,"Táctil respeta tiempo")
+	detector._process(0.02)
+	check(detector.total == 2,"Táctil cuenta otro quesito")
+	detector.sound.stop()
+	current_scene.get_node("Musica").stop()
+	await create_timer(0.25).timeout
 	city.get_node("Pausa")._return_to_menu()
 	await scene_changed
 	await create_timer(0.25).timeout

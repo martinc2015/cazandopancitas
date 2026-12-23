@@ -149,7 +149,7 @@ func _start_game(mode := "original") -> void:
 	var tree := get_tree()
 	var session := (load("res://game_session.tscn") as PackedScene).instantiate()
 	session.get_node("Distrito").game_mode = mode
-	session.get_node("Distrito").tomboy_mode = mode != "original"
+	session.get_node("Distrito").tomboy_mode = mode == "dlc"
 	var error := tree.change_scene_to_node(session)
 	if error != OK:
 		session.free()

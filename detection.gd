@@ -5,6 +5,7 @@ const HINT_PATH := "user://gaze_hint_seen"
 const MAX_DISTANCE := 15.0
 const DLC_DISTANCE := 18.0
 const DLC_POINTS := 1
+const CHEESE_HINT_PATH := "user://cheese_hint_seen"
 const DLC_HINT_PATH := "user://tomboy_hint_seen"
 const HOLD_SECONDS := 1.0
 const TOUCH_HOLD_SECONDS := 0.65
@@ -20,6 +21,8 @@ const TRIPLE_BONUS := 225
 enum Cue { NORMAL, SPECIAL, DOUBLE, TRIPLE }
 static var cues: Array[AudioStreamWAV] = []
 
+var cheese_mode := false
+var cheeses: Node3D
 var tomboy_mode := false
 var max_distance := MAX_DISTANCE
 var body_box := Rect2()
@@ -56,12 +59,13 @@ func setup(the_player: CharacterBody3D, the_people: Node3D) -> void:
 	sight = Sight.new(people)
 	ray.exclude = [player.get_rid()]
 	ray.hit_from_inside = true
-	hint_pending = DisplayServer.get_name() != "headless" and not FileAccess.file_exists(DLC_HINT_PATH if tomboy_mode else HINT_PATH)
+	hint_pending = DisplayServer.get_name() != "headless" and not FileAccess.file_exists(CHEESE_HINT_PATH if cheese_mode else (DLC_HINT_PATH if tomboy_mode else HINT_PATH))
 	player.state_changed.connect(_control_changed)
 
-func configure_mode(dlc: bool) -> void:
+func configure_mode(dlc: bool, cheese := false) -> void:
 	tomboy_mode = dlc
-	max_distance = DLC_DISTANCE if dlc else MAX_DISTANCE
+	cheese_mode = cheese
+	max_distance = DLC_DISTANCE if dlc or cheese else MAX_DISTANCE
 
 func configure_input(touch: bool) -> void:
 	hold_seconds = TOUCH_HOLD_SECONDS if touch else HOLD_SECONDS
@@ -74,7 +78,7 @@ func _control_changed(locked: bool) -> void:
 	elif locked and hint_pending:
 		hint_pending = false
 		hint_time = 5.0
-		var file := FileAccess.open(DLC_HINT_PATH if tomboy_mode else HINT_PATH, FileAccess.WRITE)
+		var file := FileAccess.open(CHEESE_HINT_PATH if cheese_mode else (DLC_HINT_PATH if tomboy_mode else HINT_PATH), FileAccess.WRITE)
 		if file:
 			file.store_8(1)
 
@@ -92,6 +96,10 @@ func _ready() -> void:
 	add_child(sound)
 
 func eligible(npc: Dictionary) -> bool:
+	if cheese_mode:
+		return npc.get("quesito",false)
+	if npc.get("quesito",false):
+		return false
 	if tomboy_mode:
 		return npc.adult and npc.presentation == "mujer" and npc.get("pelo_corto",false)
 	return npc.adult and npc.presentation == "mujer" and npc.abdomen_expuesto and npc.pancita_visible
@@ -102,7 +110,7 @@ static func _triple(npc: Dictionary) -> bool:
 func value(npc: Dictionary) -> int:
 	if not eligible(npc):
 		return 0
-	if tomboy_mode:
+	if tomboy_mode or cheese_mode:
 		return DLC_POINTS
 	return (points.base + (points.flat if npc.abdomen_plano else 0)
 		+ (points.abs if npc.abdominales else 0)
@@ -114,6 +122,8 @@ func _project_visible(npc: Dictionary, camera: Camera3D) -> Vector2:
 	if not eligible(npc) or scored.has(npc.serial):
 		return Vector2.INF
 	var eye := camera.global_position
+	if cheese_mode:
+		return _project_cheese(npc,camera,eye)
 	if Sight.faded(npc,eye):
 		return Vector2.INF
 	if tomboy_mode:
@@ -140,6 +150,22 @@ func _clear_line(eye: Vector3, point: Vector3, serial: int) -> bool:
 	ray.from = eye
 	ray.to = point
 	return player.get_world_3d().direct_space_state.intersect_ray(ray).is_empty() and not sight.blocked(eye,point,serial)
+
+func _project_cheese(npc: Dictionary, camera: Camera3D, eye: Vector3) -> Vector2:
+	var p: Vector3 = npc.position
+	if eye.distance_squared_to(p) > max_distance*max_distance or not camera.is_position_in_frustum(p):
+		return Vector2.INF
+	var screen := camera.unproject_position(p)
+	var edge := camera.unproject_position(p+camera.global_basis.x*0.57)
+	var radius := maxf(8.0,screen.distance_to(edge))
+	var bounds := Rect2(screen-Vector2(radius,radius*0.75),Vector2(radius*2,radius*1.5))
+	var gaze := overlay.size*0.5
+	var nearest := gaze.clamp(bounds.position,bounds.end)
+	var margin := 20.0 if player.touch_mode else 12.0
+	if gaze.distance_squared_to(nearest) > margin*margin or not _clear_line(eye,p,npc.serial):
+		return Vector2.INF
+	body_box = bounds
+	return screen
 
 func _project_body(npc: Dictionary, camera: Camera3D, eye: Vector3) -> Vector2:
 	var chest := sight.body_center(npc)
@@ -173,14 +199,15 @@ func visible_candidate(npc: Dictionary, camera: Camera3D) -> bool:
 func _choose() -> Dictionary:
 	var best: Dictionary = {}
 	var best_error := INF
-	for npc in people.nearby:
+	var candidates: Array = cheeses.nearby if cheese_mode and is_instance_valid(cheeses) else people.nearby
+	for npc in candidates:
 		var screen := _project_visible(npc,player.camera)
 		var error := screen.distance_squared_to(overlay.size * 0.5)
 		if error < best_error:
 			best = npc
 			best_error = error
 			marker = screen
-			if tomboy_mode:
+			if tomboy_mode or cheese_mode:
 				marker_box = body_box
 	return best
 
@@ -207,7 +234,7 @@ func _track(delta: float) -> void:
 		return
 	else:
 		marker = _project_visible(target,player.camera)
-		if tomboy_mode:
+		if tomboy_mode or cheese_mode:
 			marker_box = body_box
 		if not marker.is_finite():
 			_reset()
@@ -237,7 +264,7 @@ func _confirm(npc: Dictionary) -> void:
 	alert_points = value(npc)
 	alert_time = 1.0
 	total += alert_points
-	alert_cue = Cue.SPECIAL if tomboy_mode else (Cue.TRIPLE if _triple(npc) else int(npc.abdominales) + int(npc.piercing != ""))
+	alert_cue = Cue.SPECIAL if tomboy_mode or cheese_mode else (Cue.TRIPLE if _triple(npc) else int(npc.abdominales) + int(npc.piercing != ""))
 	sound.stream = cues[alert_cue]
 	sound.play()
 	hint_time = 0.0
@@ -251,18 +278,18 @@ func _draw_overlay() -> void:
 	var dark := Color("#071019dd")
 	overlay.draw_circle(center, 2.1, Color("#eafff1"))
 	var font := ThemeDB.fallback_font
-	var score := ("TOMBOYS  %d" if tomboy_mode else "PUNTOS  %d") % roundi(displayed)
+	var score := ("QUESITOS  %d" if cheese_mode else ("TOMBOYS  %d" if tomboy_mode else "PUNTOS  %d")) % roundi(displayed)
 	var origin := Vector2(overlay.size.x - 254, 34)
 	overlay.draw_string_outline(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, 6, dark)
 	overlay.draw_string(font, origin, score, HORIZONTAL_ALIGNMENT_RIGHT, 235, 25, green)
 	if hint_time > 0.0:
-		var tip := "Buscá mujeres de pelo corto (DLC)" if tomboy_mode else ("Apuntá al objetivo un instante" if player.touch_mode else "Mantené la mirada en el objetivo durante 1 segundo")
+		var tip := "Buscá los quesitos flotantes" if cheese_mode else ("Buscá mujeres de pelo corto (DLC)" if tomboy_mode else ("Apuntá al objetivo un instante" if player.touch_mode else "Mantené la mirada en el objetivo durante 1 segundo"))
 		var at := Vector2(0,overlay.size.y-46)
 		overlay.draw_string_outline(font,at,tip,HORIZONTAL_ALIGNMENT_CENTER,overlay.size.x,20,6,dark)
 		overlay.draw_string(font,at,tip,HORIZONTAL_ALIGNMENT_CENTER,overlay.size.x,20,Color.WHITE)
 	if marker_ready and not target.is_empty():
 		var progress := clampf(held/hold_seconds, 0.0, 1.0)
-		if tomboy_mode:
+		if tomboy_mode or cheese_mode:
 			overlay.draw_rect(marker_box,dark,false,5.0)
 			overlay.draw_rect(marker_box,green,false,2.0)
 			var bar := Rect2(marker_box.position-Vector2(0,9),Vector2(marker_box.size.x,4))
@@ -290,8 +317,8 @@ func _draw_alert(font: Font, dark: Color) -> void:
 	var opacity := minf(1.0,alert_time*4.0)
 	dark.a = opacity
 	var at := Vector2(overlay.size.x - 95, 100)
-	if not Sight.faded(alert,player.camera.global_position):
-		var head := sight.head_position(alert)
+	if cheese_mode or not Sight.faded(alert,player.camera.global_position):
+		var head: Vector3 = alert.position+Vector3.UP*0.40 if cheese_mode else sight.head_position(alert)
 		if player.camera.is_position_in_frustum(head):
 			var screen: Vector2 = player.camera.unproject_position(head)
 			var red := Color(1,0.16,0.17,opacity)

@@ -12,6 +12,7 @@ var environment: Environment
 var lamps: Array[OmniLight3D] = []
 const Player := preload("res://player.gd")
 const Splash := preload("res://splash.gd")
+const Cheese := preload("res://floating_cheese.gd")
 const Detection := preload("res://detection.gd")
 const Surface := preload("res://surface.gdshader")
 const HORIZON := preload("res://horizon_building.gdshader")
@@ -92,12 +93,18 @@ func _ready() -> void:
 		var people = load("res://crowd.gd").new()
 		people.name = "Peatones"
 		people.navigation = pedestrian_paths
-		people.sight_range = Detection.DLC_DISTANCE + 1.0 if tomboy_mode else people.SIGHT_RANGE
+		people.sight_range = Detection.DLC_DISTANCE + 1.0 if tomboy_mode or game_mode == "dlc2" else people.SIGHT_RANGE
 		add_child(people)
 		if OS.has_feature("web"):
 			await people.setup(player)
 		else:
 			people.setup(player)
+	var cheese: Node3D
+	if game_mode == "dlc2":
+		cheese = Cheese.new()
+		cheese.name = "Quesitos"
+		add_child(cheese)
+		cheese.setup(player,get_node("Peatones"))
 	apply_quality(graphics.read_level())
 	var hud := Splash.new()
 	hud.name = "Pausa"
@@ -106,9 +113,10 @@ func _ready() -> void:
 	player.pause_requested.connect(hud._pause)
 	var detection := Detection.new()
 	detection.name = "Deteccion"
-	detection.configure_mode(tomboy_mode)
+	detection.configure_mode(tomboy_mode,game_mode == "dlc2")
 	add_child(detection)
 	detection.setup(player, get_node("Peatones"))
+	detection.cheeses = cheese
 	if OS.has_feature("web"):
 		if player.touch_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			player.set_locked(true)

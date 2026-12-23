@@ -1,0 +1,143 @@
+extends Node3D
+## The DLC2 targets share the existing obstacle-safe curves and one low-poly
+## MultiMesh. No new collision bodies or per-cheese renderer nodes.
+const Crowd := preload("res://crowd.gd")
+const COUNT := 72
+const FIRST_ID := 10000
+const RADIUS := 0.57
+const DRAW_RANGE := 45.0
+const SIGHT_RANGE := 19.0
+var targets: Array[Dictionary] = []
+var nearby: Array[Dictionary] = []
+var player: Node3D
+var instances: MultiMesh
+var clock := 0.0
+
+func setup(the_player: Node3D, people: Crowd) -> void:
+	player = the_player
+	var rng := RandomNumberGenerator.new()
+	if DisplayServer.get_name() == "headless":
+		rng.seed = 1034
+	else:
+		rng.randomize()
+	# Select from the validated city routes (central, side streets, perimeter).
+	# Reuse their baked curves, but offset starting distances and pace.
+	for i in COUNT:
+		var serial := (i*17 + rng.randi_range(0,7)) % 144 if i < 28 else 144 + ((i*23 + rng.randi_range(0,13)) % 312)
+		var source: Dictionary = people.walkers[serial]
+		var curve: Curve2D = source.curve
+		var length: float = source.length
+		var phase := rng.randf_range(0,TAU)
+		var item := {"serial":FIRST_ID+i,"quesito":true,"curve":curve,"length":length,
+			"travel":fposmod(float(source.travel)+rng.randf_range(1.5,5.0),length),
+			"speed":rng.randf_range(0.84,1.24),"phase":phase,
+			"hover":rng.randf_range(1.48,1.92),"position":Vector3.ZERO}
+		# Two visible starters on the same sidewalk circuit make the
+		# objective discoverable immediately, without placing static items.
+		if i < 2:
+			var starter: Dictionary = people.walkers[1]
+			var path: Curve2D = starter.curve
+			item.curve = path
+			item.length = starter.length
+			item.travel = path.get_closest_offset(Vector2(7.7,12.0-float(i)*10.0))
+			item.hover = 1.88 if i == 0 else 1.72
+		targets.append(item)
+	instances = MultiMesh.new()
+	instances.transform_format = MultiMesh.TRANSFORM_3D
+	instances.mesh = _cheese_mesh()
+	instances.instance_count = COUNT
+	instances.visible_instance_count = 0
+	var node := MultiMeshInstance3D.new()
+	node.name = "QuesitosFlotantes"
+	node.multimesh = instances
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	_physics_process(0.0)
+
+func _physics_process(delta: float) -> void:
+	if instances == null or not is_instance_valid(player):
+		return
+	clock += delta
+	nearby.clear()
+	var shown := 0
+	var camera := player.get_viewport().get_camera_3d()
+	for item in targets:
+		var curve: Curve2D = item.curve
+		item.travel = fposmod(float(item.travel)+delta*float(item.speed),float(item.length))
+		var ground := curve.sample_baked(item.travel)
+		var center := Vector3(ground.x,Crowd.surface_height(ground)+float(item.hover)+0.13*sin(clock*2.3+float(item.phase)),ground.y)
+		item.position = center
+		var distance := center.distance_squared_to(player.global_position)
+		if distance <= (SIGHT_RANGE+1.0)*(SIGHT_RANGE+1.0):
+			nearby.append(item)
+		if distance > DRAW_RANGE*DRAW_RANGE:
+			continue
+		if camera and camera.is_position_behind(center):
+			continue
+		var rotation := Basis(Vector3.UP,clock*0.72+float(item.phase)) * Basis(Vector3.RIGHT,0.40) * Basis(Vector3.FORWARD,0.08*sin(clock*1.7+float(item.phase)))
+		instances.set_instance_transform(shown,Transform3D(rotation,center))
+		shown += 1
+	instances.visible_instance_count = shown
+
+# A rounded-back wedge of cheese with two golden cut faces and small
+# inset-looking holes made of shaded concentric disks. All geometry is shared.
+func _cheese_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top := Color("#ffdc61")
+	var cut := Color("#ffc441")
+	var rind := Color("#e59a25")
+	var base := Color("#eeb131")
+	var rim := PackedVector3Array([Vector3(0,0,-0.47)])
+	for i in 7:
+		var angle := lerpf(-0.70,0.70,float(i)/6.0)
+		rim.append(Vector3(sin(angle)*0.86,0,cos(angle)*0.86-0.47))
+	for i in range(1,rim.size()-1):
+		_tri(st,rim[0]+Vector3.UP*0.25,rim[i]+Vector3.UP*0.25,rim[i+1]+Vector3.UP*0.25,Vector3.UP,top)
+		_tri(st,rim[0]-Vector3.UP*0.25,rim[i+1]-Vector3.UP*0.25,rim[i]-Vector3.UP*0.25,Vector3.DOWN,base)
+	for i in rim.size():
+		var a := rim[i]
+		var b := rim[(i+1)%rim.size()]
+		var normal := (b-a).cross(Vector3.UP).normalized()
+		var color := cut if i == 0 or i == rim.size()-1 else rind
+		_quad(st,a-Vector3.UP*0.25,b-Vector3.UP*0.25,b+Vector3.UP*0.25,a+Vector3.UP*0.25,normal,color)
+	# Shaded circles on the top, plus cut side holes. Very low triangle count.
+	_disk(st,Vector3(0,0.252,0.07),Vector3.RIGHT,Vector3.FORWARD,0.105)
+	_disk(st,Vector3(-0.21,0.252,0.24),Vector3.RIGHT,Vector3.FORWARD,0.085)
+	_disk(st,Vector3(0.24,0.252,0.25),Vector3.RIGHT,Vector3.FORWARD,0.071)
+	for edge in [0,rim.size()-1]:
+		var a := rim[edge]
+		var b := rim[(edge+1)%rim.size()]
+		var tangent := (b-a).normalized()
+		var normal := tangent.cross(Vector3.UP)
+		_disk(st,a.lerp(b,0.48)+normal*0.003+Vector3.UP*0.04,tangent,Vector3.UP,0.093)
+		_disk(st,a.lerp(b,0.80)+normal*0.003-Vector3.UP*0.09,tangent,Vector3.UP,0.063)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.74
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.emission_enabled = true
+	mat.emission = Color("#7c4a07")
+	mat.emission_energy_multiplier = 0.18
+	st.set_material(mat)
+	return st.commit()
+
+func _tri(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,n: Vector3,color: Color) -> void:
+	for p in [a,b,c]:
+		st.set_color(color)
+		st.set_normal(n)
+		st.add_vertex(p)
+
+func _quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,n: Vector3,color: Color) -> void:
+	_tri(st,a,b,c,n,color)
+	_tri(st,a,c,d,n,color)
+
+func _disk(st: SurfaceTool,center: Vector3,u: Vector3,v: Vector3,radius: float) -> void:
+	var normal := u.cross(v).normalized()
+	for i in 12:
+		var a := TAU*float(i)/12.0
+		var b := TAU*float(i+1)/12.0
+		var x := u*cos(a)+v*sin(a)
+		var y := u*cos(b)+v*sin(b)
+		_quad(st,center+x*radius*0.72,center+x*radius,center+y*radius,center+y*radius*0.72,normal,Color("#e2a02b"))
+		_tri(st,center,center+x*radius*0.72,center+y*radius*0.72,normal,Color("#ad6d1d"))
