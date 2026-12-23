@@ -17,8 +17,8 @@ func run() -> void:
 	var play: Button = menu.get_node("Jugar")
 	var dlc: Button = menu.get_node("DLC")
 	var dlc2: Button = menu.get_node("DLC2")
-	check(dlc2.get_global_rect().position.y > dlc.get_global_rect().end.y and dlc2.position.x == dlc.position.x, "DLC2 debajo de DLC")
-	check(dlc.get_global_rect().position.y > play.get_global_rect().end.y and dlc.position.x == play.position.x, "DLC debajo de Jugar")
+	check(dlc2.get_global_rect().position.x > dlc.get_global_rect().end.x and is_equal_approx(dlc2.position.y,dlc.position.y), "DLC2 al costado de DLC")
+	check(dlc.get_global_rect().position.y > play.get_global_rect().end.y, "DLC debajo de Jugar")
 	dlc.pressed.emit()
 	await scene_changed
 	for frame in 5:

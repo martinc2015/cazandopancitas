@@ -43,7 +43,7 @@ func _ready() -> void:
 	cover_view.offset_left = 24
 	cover_view.offset_right = -24
 	cover_view.offset_top = 18
-	cover_view.offset_bottom = -242
+	cover_view.offset_bottom = -184
 
 	var web := OS.has_feature("web")
 	play = _button("Jugar", -112 if web else 0, true)
@@ -51,16 +51,14 @@ func _ready() -> void:
 	settings.pressed.connect(options.open)
 	if not web:
 		_button("Salir", 224).pressed.connect(get_tree().quit)
-	# Stack both DLC buttons under Jugar, keeping settings on the first row.
+	# DLCs share the second row underneath Jugar and settings.
 	for child in get_children():
 		if child is Button:
-			child.offset_top -= 116
-			child.offset_bottom -= 116
-	var dlc := _button("DLC", -112 if web else 0, true)
-	dlc.offset_top -= 58
-	dlc.offset_bottom -= 58
+			child.offset_top -= 58
+			child.offset_bottom -= 58
+	var dlc := _button("DLC", -112, true)
 	dlc.pressed.connect(_start_game.bind("dlc"))
-	var dlc2 := _button("DLC2", -112 if web else 0, true)
+	var dlc2 := _button("DLC2", 112, true)
 	dlc2.pressed.connect(_start_game.bind("dlc2"))
 	play.pressed.connect(_start_game.bind("original"))
 	play.grab_focus()
