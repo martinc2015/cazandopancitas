@@ -11,13 +11,16 @@ var cover_view: TextureRect
 var play: Button
 var footer: Label
 
-func _set_game_title(tomboy_mode: bool) -> void:
-	get_window().title = "Cazando Tomboys" if tomboy_mode else str(ProjectSettings.get_setting("application/config/name"))
+func _set_game_title(mode: String) -> void:
+	match mode:
+		"dlc2": get_window().title = "Cazando Quesitos"
+		"dlc": get_window().title = "Cazando Tomboys"
+		_: get_window().title = str(ProjectSettings.get_setting("application/config/name"))
 	if OS.has_feature("web"):
-		JavaScriptBridge.get_interface("window").call("cazandoSetMode", "dlc" if tomboy_mode else "original")
+		JavaScriptBridge.get_interface("window").call("cazandoSetMode", mode)
 
 func _ready() -> void:
-	_set_game_title(false)
+	_set_game_title("original")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if OS.has_feature("web") and Touch.enabled():
 		Engine.max_fps = 60
@@ -40,7 +43,7 @@ func _ready() -> void:
 	cover_view.offset_left = 24
 	cover_view.offset_right = -24
 	cover_view.offset_top = 18
-	cover_view.offset_bottom = -184
+	cover_view.offset_bottom = -242
 
 	var web := OS.has_feature("web")
 	play = _button("Jugar", -112 if web else 0, true)
@@ -48,14 +51,18 @@ func _ready() -> void:
 	settings.pressed.connect(options.open)
 	if not web:
 		_button("Salir", 224).pressed.connect(get_tree().quit)
-	# Leave the original controls on the first row; DLC lives just underneath Jugar.
+	# Stack both DLC buttons under Jugar, keeping settings on the first row.
 	for child in get_children():
 		if child is Button:
-			child.offset_top -= 58
-			child.offset_bottom -= 58
+			child.offset_top -= 116
+			child.offset_bottom -= 116
 	var dlc := _button("DLC", -112 if web else 0, true)
-	dlc.pressed.connect(_start_game.bind(true))
-	play.pressed.connect(_start_game.bind(false))
+	dlc.offset_top -= 58
+	dlc.offset_bottom -= 58
+	dlc.pressed.connect(_start_game.bind("dlc"))
+	var dlc2 := _button("DLC2", -112 if web else 0, true)
+	dlc2.pressed.connect(_start_game.bind("dlc2"))
+	play.pressed.connect(_start_game.bind("original"))
 	play.grab_focus()
 
 	footer = Label.new()
@@ -118,11 +125,11 @@ func _build_caption() -> String:
 			return "v%s   •   %s   •   %s" % [data.version, data.date, data.author]
 	return "Versión de desarrollo · datos de commit no disponibles"
 
-func _start_game(tomboy_mode := false) -> void:
+func _start_game(mode := "original") -> void:
 	if starting:
 		return
 	starting = true
-	_set_game_title(tomboy_mode)
+	_set_game_title(mode)
 	if OS.has_feature("web"):
 		if Touch.enabled():
 			JavaScriptBridge.get_interface("window").call("cazandoMusic", "start")
@@ -143,14 +150,15 @@ func _start_game(tomboy_mode := false) -> void:
 				return
 	var tree := get_tree()
 	var session := (load("res://game_session.tscn") as PackedScene).instantiate()
-	session.get_node("Distrito").tomboy_mode = tomboy_mode
+	session.get_node("Distrito").game_mode = mode
+	session.get_node("Distrito").tomboy_mode = mode != "original"
 	var error := tree.change_scene_to_node(session)
 	if error != OK:
 		session.free()
 		if OS.has_feature("web") and Touch.enabled():
 			JavaScriptBridge.get_interface("window").call("cazandoMusic", "stop")
 		starting = false
-		_set_game_title(false)
+		_set_game_title("original")
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		push_error("No se pudo abrir el distrito: %s" % error_string(error))
 		return

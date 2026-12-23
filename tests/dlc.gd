@@ -16,6 +16,8 @@ func run() -> void:
 	var menu := current_scene
 	var play: Button = menu.get_node("Jugar")
 	var dlc: Button = menu.get_node("DLC")
+	var dlc2: Button = menu.get_node("DLC2")
+	check(dlc2.get_global_rect().position.y > dlc.get_global_rect().end.y and dlc2.position.x == dlc.position.x, "DLC2 debajo de DLC")
 	check(dlc.get_global_rect().position.y > play.get_global_rect().end.y and dlc.position.x == play.position.x, "DLC debajo de Jugar")
 	dlc.pressed.emit()
 	await scene_changed
@@ -137,5 +139,23 @@ func run() -> void:
 	city.get_node("Pausa")._return_to_menu()
 	await scene_changed
 	await create_timer(0.25).timeout
-	print("DLC: ", "OK" if failures == 0 else "%d fallos" % failures)
+	current_scene.get_node("DLC2").pressed.emit()
+	await scene_changed
+	for frame in 5:
+		await physics_frame
+	city = current_scene.get_node("Distrito")
+	detector = city.get_node("Deteccion")
+	check(root.title == "Cazando Quesitos" and city.get_node("Pausa").game_title.text == "CAZANDO QUESITOS", "Título DLC2")
+	check(city.game_mode == "dlc2" and detector.tomboy_mode and detector.max_distance == 18.0 and detector.total == 0,"DLC2 replica el primer DLC")
+	var same_count := 0
+	for npc in city.get_node("Peatones").walkers:
+		if detector.eligible(npc):
+			same_count += 1
+			check(detector.value(npc) == 1,"DLC2 conserva el contador")
+	check(same_count == count,"DLC2 conserva los objetivos")
+	city.get_node("Pausa")._return_to_menu()
+	await scene_changed
+	await create_timer(0.25).timeout
+	check(root.title == ProjectSettings.get_setting("application/config/name"), "Título restaurado desde DLC2")
+	print("DLC y DLC2: ", "OK" if failures == 0 else "%d fallos" % failures)
 	quit(0 if failures == 0 else 1)

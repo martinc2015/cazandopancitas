@@ -2,6 +2,7 @@ extends Node3D
 
 const Graphics := preload("res://graphics.gd")
 var graphics := Graphics.new()
+var game_mode := "original"
 var tomboy_mode := false
 var mobile_quality: Graphics.Mobile
 var desktop_quality: Graphics.Desktop
