@@ -4,7 +4,11 @@ extends Node3D
 const Crowd := preload("res://crowd.gd")
 const COUNT := 72
 const FIRST_ID := 10000
-const SIZE_SCALE := 1.0
+const SIZE_SCALE := 0.5
+# Float at roughly the pedestrian navel (about 1.07 m above the pavement).
+const HOVER_MIN := 1.02
+const HOVER_MAX := 1.15
+const BOB_AMPLITUDE := 0.08
 const RADIUS := 0.57 * SIZE_SCALE
 const DRAW_RANGE := 45.0
 const SIGHT_RANGE := 19.0
@@ -33,7 +37,7 @@ func setup(the_player: Node3D, people: Crowd) -> void:
 		var item := {"serial":FIRST_ID+i,"quesito":true,"curve":curve,"length":length,
 			"travel":fposmod(float(source.travel)+rng.randf_range(1.5,5.0),length),
 			"speed":rng.randf_range(0.84,1.24),"phase":phase,
-			"hover":rng.randf_range(2.02,2.35),"position":Vector3.ZERO}
+			"hover":rng.randf_range(HOVER_MIN,HOVER_MAX),"position":Vector3.ZERO}
 		# Two visible starters on the same sidewalk circuit make the
 		# objective discoverable immediately, without placing static items.
 		if i < 2:
@@ -42,7 +46,7 @@ func setup(the_player: Node3D, people: Crowd) -> void:
 			item.curve = path
 			item.length = starter.length
 			item.travel = path.get_closest_offset(Vector2(7.7,12.0-float(i)*10.0))
-			item.hover = 2.22 if i == 0 else 2.10
+			item.hover = 1.10 if i == 0 else 1.05
 		targets.append(item)
 	var shared := _cheese_mesh()
 	for item in targets:
@@ -68,7 +72,7 @@ func _physics_process(delta: float) -> void:
 		var curve: Curve2D = item.curve
 		item.travel = fposmod(float(item.travel)+delta*float(item.speed),float(item.length))
 		var ground := curve.sample_baked(item.travel)
-		var center := Vector3(ground.x,Crowd.surface_height(ground)+float(item.hover)+0.13*sin(clock*2.3+float(item.phase)),ground.y)
+		var center := Vector3(ground.x,Crowd.surface_height(ground)+float(item.hover)+BOB_AMPLITUDE*sin(clock*2.3+float(item.phase)),ground.y)
 		item.position = center
 		var distance := center.distance_squared_to(player.global_position)
 		if distance <= (SIGHT_RANGE+1.0)*(SIGHT_RANGE+1.0):

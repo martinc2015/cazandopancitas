@@ -156,7 +156,8 @@ func run() -> void:
 	for npc in cheese.targets:
 		ids[npc.serial] = true
 		check(detector.eligible(npc) and detector.value(npc) == 1,"Quesito único, un punto")
-		check(npc.position.y > 1.7 and npc.position.y < 2.9,"Quesito flotante")
+		var relative_height: float = npc.position.y - crowd.surface_height(Vector2(npc.position.x,npc.position.z))
+		check(relative_height >= 0.93 and relative_height <= 1.24,"Quesito flotante a la altura del abdomen")
 		check(Vector2(npc.position.x,npc.position.z).distance_to(npc.curve.sample_baked(npc.travel)) < 0.001,"Quesito en ruta segura")
 	check(ids.size() == 72,"IDs únicos")
 	for npc in crowd.walkers:
@@ -166,7 +167,7 @@ func run() -> void:
 		await physics_frame
 	check(cheese.targets[0].position.distance_to(before) > 0.1,"Quesito en movimiento")
 	check(cheese.meshes.size() == 72 and cheese.visible_count > 0,"Quesos renderizados con malla compartida")
-	check(is_equal_approx(cheese.render_basis(0.0).get_scale().x,1.0),"Quesito a escala reducida")
+	check(is_equal_approx(cheese.render_basis(0.0).get_scale().x,0.5),"Quesito a la mitad de la escala anterior")
 	for i in cheese.meshes.size():
 		if cheese.meshes[i].visible:
 			check(cheese.meshes[i].position.distance_to(cheese.targets[i].position) < 0.001 and cheese.meshes[i].mesh == cheese.meshes[0].mesh,"Geometría y detección alineadas")
@@ -179,16 +180,17 @@ func run() -> void:
 	cheese.set_physics_process(false)
 	detector.set_process(false)
 	var target_cheese: Dictionary = cheese.targets[0].duplicate()
-	target_cheese.position = Vector3(0,1.3,0)
+	target_cheese.position = Vector3(0,1.10,0)
 	player.position = Vector3(0,0,-17)
 	player.rotation.y = PI
-	player.head.rotation.x = 0
+	player.head.rotation.x = atan2(target_cheese.position.y-player.camera.global_position.y,17.0)
 	await physics_frame
 	check(detector.visible_candidate(target_cheese,player.camera),"Quesito visible a 17 m")
 	player.position.z = -19
 	await physics_frame
 	check(not detector.visible_candidate(target_cheese,player.camera),"Quesito fuera de alcance")
 	player.position.z = -6
+	player.head.rotation.x = atan2(target_cheese.position.y-player.camera.global_position.y,6.0)
 	await physics_frame
 	var guard: Dictionary = crowd.walkers[0].duplicate()
 	guard.serial = 7890
