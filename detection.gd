@@ -1,5 +1,6 @@
 extends CanvasLayer
 ## One target at a time. The crowd's nearby render list limits candidate work.
+const Cheese := preload("res://floating_cheese.gd")
 const Sight := preload("res://pedestrian_sight.gd")
 const HINT_PATH := "user://gaze_hint_seen"
 const MAX_DISTANCE := 15.0
@@ -156,7 +157,7 @@ func _project_cheese(npc: Dictionary, camera: Camera3D, eye: Vector3) -> Vector2
 	if eye.distance_squared_to(p) > max_distance*max_distance or not camera.is_position_in_frustum(p):
 		return Vector2.INF
 	var screen := camera.unproject_position(p)
-	var edge := camera.unproject_position(p+camera.global_basis.x*0.57)
+	var edge := camera.unproject_position(p+camera.global_basis.x*Cheese.RADIUS)
 	var radius := maxf(8.0,screen.distance_to(edge))
 	var bounds := Rect2(screen-Vector2(radius,radius*0.75),Vector2(radius*2,radius*1.5))
 	var gaze := overlay.size*0.5
@@ -318,7 +319,7 @@ func _draw_alert(font: Font, dark: Color) -> void:
 	dark.a = opacity
 	var at := Vector2(overlay.size.x - 95, 100)
 	if cheese_mode or not Sight.faded(alert,player.camera.global_position):
-		var head: Vector3 = alert.position+Vector3.UP*0.40 if cheese_mode else sight.head_position(alert)
+		var head: Vector3 = alert.position+Vector3.UP*(0.40*Cheese.SIZE_SCALE) if cheese_mode else sight.head_position(alert)
 		if player.camera.is_position_in_frustum(head):
 			var screen: Vector2 = player.camera.unproject_position(head)
 			var red := Color(1,0.16,0.17,opacity)

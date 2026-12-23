@@ -1,16 +1,18 @@
 extends Node3D
 ## The DLC2 targets share the existing obstacle-safe curves and one low-poly
-## MultiMesh. No new collision bodies or per-cheese renderer nodes.
+## mesh. Only nearby visible instances are drawn; no collision bodies.
 const Crowd := preload("res://crowd.gd")
 const COUNT := 72
 const FIRST_ID := 10000
-const RADIUS := 0.57
+const SIZE_SCALE := 2.0
+const RADIUS := 0.57 * SIZE_SCALE
 const DRAW_RANGE := 45.0
 const SIGHT_RANGE := 19.0
 var targets: Array[Dictionary] = []
 var nearby: Array[Dictionary] = []
 var player: Node3D
-var instances: MultiMesh
+var meshes: Array[MeshInstance3D] = []
+var visible_count := 0
 var clock := 0.0
 
 func setup(the_player: Node3D, people: Crowd) -> void:
@@ -31,7 +33,7 @@ func setup(the_player: Node3D, people: Crowd) -> void:
 		var item := {"serial":FIRST_ID+i,"quesito":true,"curve":curve,"length":length,
 			"travel":fposmod(float(source.travel)+rng.randf_range(1.5,5.0),length),
 			"speed":rng.randf_range(0.84,1.24),"phase":phase,
-			"hover":rng.randf_range(1.48,1.92),"position":Vector3.ZERO}
+			"hover":rng.randf_range(2.02,2.35),"position":Vector3.ZERO}
 		# Two visible starters on the same sidewalk circuit make the
 		# objective discoverable immediately, without placing static items.
 		if i < 2:
@@ -40,28 +42,29 @@ func setup(the_player: Node3D, people: Crowd) -> void:
 			item.curve = path
 			item.length = starter.length
 			item.travel = path.get_closest_offset(Vector2(7.7,12.0-float(i)*10.0))
-			item.hover = 1.88 if i == 0 else 1.72
+			item.hover = 2.22 if i == 0 else 2.10
 		targets.append(item)
-	instances = MultiMesh.new()
-	instances.transform_format = MultiMesh.TRANSFORM_3D
-	instances.mesh = _cheese_mesh()
-	instances.instance_count = COUNT
-	instances.visible_instance_count = 0
-	var node := MultiMeshInstance3D.new()
-	node.name = "QuesitosFlotantes"
-	node.multimesh = instances
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(node)
+	var shared := _cheese_mesh()
+	for item in targets:
+		var node := MeshInstance3D.new()
+		node.name = "Quesito_%d" % int(item.serial)
+		node.mesh = shared
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visible = false
+		add_child(node)
+		meshes.append(node)
 	_physics_process(0.0)
 
 func _physics_process(delta: float) -> void:
-	if instances == null or not is_instance_valid(player):
+	if meshes.is_empty() or not is_instance_valid(player):
 		return
 	clock += delta
 	nearby.clear()
-	var shown := 0
+	visible_count = 0
 	var camera := player.get_viewport().get_camera_3d()
-	for item in targets:
+	for i in targets.size():
+		var item: Dictionary = targets[i]
+		var mesh := meshes[i]
 		var curve: Curve2D = item.curve
 		item.travel = fposmod(float(item.travel)+delta*float(item.speed),float(item.length))
 		var ground := curve.sample_baked(item.travel)
@@ -70,23 +73,25 @@ func _physics_process(delta: float) -> void:
 		var distance := center.distance_squared_to(player.global_position)
 		if distance <= (SIGHT_RANGE+1.0)*(SIGHT_RANGE+1.0):
 			nearby.append(item)
-		if distance > DRAW_RANGE*DRAW_RANGE:
-			continue
-		if camera and camera.is_position_behind(center):
-			continue
-		var rotation := Basis(Vector3.UP,clock*0.72+float(item.phase)) * Basis(Vector3.RIGHT,0.40) * Basis(Vector3.FORWARD,0.08*sin(clock*1.7+float(item.phase)))
-		instances.set_instance_transform(shown,Transform3D(rotation,center))
-		shown += 1
-	instances.visible_instance_count = shown
+		var show_target := distance <= DRAW_RANGE*DRAW_RANGE and (not camera or not camera.is_position_behind(center))
+		mesh.visible = show_target
+		if show_target:
+			mesh.transform = Transform3D(render_basis(float(item.phase)),center)
+			visible_count += 1
+
+
+func render_basis(phase: float) -> Basis:
+	var rotation := Basis(Vector3.UP,clock*0.72+phase) * Basis(Vector3.RIGHT,0.40) * Basis(Vector3.FORWARD,0.08*sin(clock*1.7+phase))
+	return rotation.scaled(Vector3.ONE * SIZE_SCALE)
 
 # A rounded-back wedge of cheese with two golden cut faces and small
 # inset-looking holes made of shaded concentric disks. All geometry is shared.
 func _cheese_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var top := Color("#ffdc61")
-	var cut := Color("#ffc441")
-	var rind := Color("#e59a25")
+	var top := Color("#ffe15e")
+	var cut := Color("#ffbb25")
+	var rind := Color("#e38b0e")
 	var base := Color("#eeb131")
 	var rim := PackedVector3Array([Vector3(0,0,-0.47)])
 	for i in 7:
@@ -114,11 +119,9 @@ func _cheese_mesh() -> ArrayMesh:
 		_disk(st,a.lerp(b,0.80)+normal*0.003-Vector3.UP*0.09,tangent,Vector3.UP,0.063)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.roughness = 0.74
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.emission_enabled = true
-	mat.emission = Color("#7c4a07")
-	mat.emission_energy_multiplier = 0.18
 	st.set_material(mat)
 	return st.commit()
 
@@ -140,4 +143,4 @@ func _disk(st: SurfaceTool,center: Vector3,u: Vector3,v: Vector3,radius: float) 
 		var x := u*cos(a)+v*sin(a)
 		var y := u*cos(b)+v*sin(b)
 		_quad(st,center+x*radius*0.72,center+x*radius,center+y*radius,center+y*radius*0.72,normal,Color("#e2a02b"))
-		_tri(st,center,center+x*radius*0.72,center+y*radius*0.72,normal,Color("#ad6d1d"))
+		_tri(st,center,center+x*radius*0.72,center+y*radius*0.72,normal,Color("#915000"))

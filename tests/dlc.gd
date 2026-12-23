@@ -156,7 +156,7 @@ func run() -> void:
 	for npc in cheese.targets:
 		ids[npc.serial] = true
 		check(detector.eligible(npc) and detector.value(npc) == 1,"Quesito único, un punto")
-		check(npc.position.y > 1.0 and npc.position.y < 2.4,"Quesito flotante")
+		check(npc.position.y > 1.7 and npc.position.y < 2.9,"Quesito flotante")
 		check(Vector2(npc.position.x,npc.position.z).distance_to(npc.curve.sample_baked(npc.travel)) < 0.001,"Quesito en ruta segura")
 	check(ids.size() == 72,"IDs únicos")
 	for npc in crowd.walkers:
@@ -165,7 +165,11 @@ func run() -> void:
 	for frame in 20:
 		await physics_frame
 	check(cheese.targets[0].position.distance_to(before) > 0.1,"Quesito en movimiento")
-	check(cheese.instances.instance_count == 72 and cheese.instances.visible_instance_count > 0,"Quesos renderizados por lote")
+	check(cheese.meshes.size() == 72 and cheese.visible_count > 0,"Quesos renderizados con malla compartida")
+	check(is_equal_approx(cheese.render_basis(0.0).get_scale().x,2.0),"Quesito doble de grande")
+	for i in cheese.meshes.size():
+		if cheese.meshes[i].visible:
+			check(cheese.meshes[i].position.distance_to(cheese.targets[i].position) < 0.001 and cheese.meshes[i].mesh == cheese.meshes[0].mesh,"Geometría y detección alineadas")
 	# Isolate one cheese to verify distance, pedestrian occlusion, hold and dedup.
 	player = city.get_node("Explorador")
 	player.set_physics_process(false)
