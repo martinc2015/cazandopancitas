@@ -60,34 +60,40 @@ func run() -> void:
 	action.shoot()
 	check(action.shots == 51,"No dispara pausado")
 	var touch = preload("res://touch_controls.gd").new()
-	touch.fire_enabled = true
 	root.add_child(touch)
 	await process_frame
-	var finger := InputEventScreenTouch.new()
-	finger.index = 1
-	finger.position = touch.fire_box().get_center()
-	finger.pressed = true
-	touch._input(finger)
-	check(touch.firing() and touch.look_id == -1,"Disparo táctil")
 	player.touch_controls = touch
 	player.touch_mode = true
 	player.set_locked(true)
+	check(player.arcade_mode and is_equal_approx(player.walking_speed(),0.616*1.18),"Velocidad móvil DLC3 +18%")
+	player.arcade_mode = false
+	check(is_equal_approx(player.walking_speed(),0.616),"Otros modos conservan su velocidad móvil")
+	player.arcade_mode = true
+	# Auto-fire starts with no finger on the screen; camera drag stays available.
 	action._physics_process(0.01)
 	action._physics_process(0.04)
-	check(action.shots == 52,"Respeta el intervalo entre pulsos")
+	check(action.shots == 52,"Respeta el intervalo entre disparos automáticos")
 	action._physics_process(0.09)
-	check(action.shots == 53,"Disparo sostenido")
+	check(action.shots == 53,"Disparo automático sin tocar la pantalla")
 	var look := InputEventScreenTouch.new()
 	look.index = 2
 	look.position = Vector2(30,100)
 	look.pressed = true
 	touch._input(look)
-	check(touch.firing() and touch.look_id == 2,"Mirar mientras dispara")
-	finger.pressed = false
-	touch._input(finger)
-	check(not touch.firing() and touch.look_id == 2,"Liberar disparo")
+	check(touch.look_id == 2,"Mirar mientras dispara automáticamente")
+	look.pressed = false
+	touch._input(look)
+	check(touch.look_id == -1,"Liberar la cámara")
 	action._physics_process(0.3)
-	check(action.shots == 53 and action.flash == 0.0,"Cesa al soltar el botón")
+	check(action.shots == 54,"Continúa sin dedo apoyado")
+	player.options_open = true
+	action._physics_process(0.3)
+	check(action.shots == 54,"No dispara al configurar")
+	player.options_open = false
+	player.set_locked(false)
+	action._physics_process(0.3)
+	check(action.shots == 54 and action.flash == 0.0,"No dispara sin control")
+	player.set_locked(true)
 	check(action.detail_for(true,2,false) == 1 and action.detail_for(true,0,true) == 0,"Límite gráfico móvil")
 	check(action.detail_for(false,2,false) == 3 and action.detail_for(false,0,false) == 0,"Perfiles gráficos de escritorio")
 	player.touch_mode = false
@@ -107,6 +113,26 @@ func run() -> void:
 	crowd.set_process(true)
 	await create_timer(0.85).timeout
 	check(crowd.defeated[npc.serial] == 1.0 and npc.has("rest_pose"),"La pose queda estable")
+	# The floor silhouette can receive repeated effects, but no extra points.
+	crowd.set_physics_process(false)
+	crowd.nearby.clear()
+	crowd.down_nearby.clear()
+	crowd.down_nearby.append(npc)
+	var floor_point: Vector3 = action._target_pose(npc)[0]
+	var aim: Vector3 = floor_point-player.camera.global_position
+	player.rotation.y = atan2(-aim.x,-aim.z)
+	player.head.rotation.x = atan2(aim.y,Vector2(aim.x,aim.z).length())
+	await physics_frame
+	check(action.candidate().get("serial",-1) == npc.serial,"Se puede seleccionar el personaje caído")
+	var mark: MeshInstance3D = action.mark_by_serial[npc.serial]
+	mark.set_meta("volume",1.0)
+	var score: int = action.total
+	var shot_count: int = action.shots
+	for i in 16:
+		action.shoot()
+	check(action.shots == shot_count+16 and action.total == score and action.hit > 0,"Impactos repetidos sin puntos duplicados")
+	check(action.mark_by_serial[npc.serial] == mark and action.marks.size() == 1 and is_equal_approx(float(mark.get_meta("volume")),1.85),"Mancha acumulada y limitada")
+	check(action.effects.size() <= action.BURST_LIMITS[action.detail],"Gotas bajo el tope gráfico")
 	city.get_node("Pausa")._return_to_menu()
 	await scene_changed
 	await process_frame

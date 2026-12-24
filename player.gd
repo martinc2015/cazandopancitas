@@ -7,6 +7,8 @@ var bob := 0.0
 var crouching := false
 var touch_mode := preload("res://touch_controls.gd").enabled()
 var touch_controls: Control
+var arcade_mode := false
+const TOUCH_SPEED := 0.616
 var jump_queued := false
 var options_open := false
 var locked := false
@@ -178,7 +180,7 @@ func _physics_process(delta: float) -> void:
 		).limit_length(1.0)
 	var desired := transform.basis * Vector3(axis.x, 0.0, axis.y)
 	crouching = locked and not touch_mode and (Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C))
-	var speed := 0.616 if touch_mode else (2.4 if crouching else (6.4 if Input.is_physical_key_pressed(KEY_SHIFT) else 4.1))
+	var speed := walking_speed()
 	head.position.y = lerpf(head.position.y, 1.12 if crouching else 1.68, 1.0 - exp(-delta * 14.0))
 	velocity.x = move_toward(velocity.x, desired.x * speed, delta * 20.0)
 	velocity.z = move_toward(velocity.z, desired.z * speed, delta * 20.0)
@@ -187,3 +189,8 @@ func _physics_process(delta: float) -> void:
 	bob += delta * (5.0 + moving * 1.0)
 	var blend := minf(moving / 4.1, 1.0) if is_on_floor() else 0.0
 	camera.position.y = lerpf(camera.position.y, sin(bob) * (0.014 if crouching else 0.032) * blend, delta * 9.0)
+
+func walking_speed() -> float:
+	if touch_mode:
+		return TOUCH_SPEED*1.18 if arcade_mode else TOUCH_SPEED
+	return 2.4 if crouching else (6.4 if Input.is_physical_key_pressed(KEY_SHIFT) else 4.1)

@@ -1,10 +1,10 @@
 extends Node2D
-## Cached canvas commands. The origin is the emitter, so the flash and the
-## moving shell stay aligned at every aspect ratio.
-const INK := Color("#0a1124")
-const LIGHT := Color("#91ffff")
-const TEAL := Color("#08cbd9")
-const ORANGE := Color("#ff883d")
+## Cached, fictional arcade prop silhouette. No real weapon model.
+const INK := Color("#101217")
+const METAL := Color("#343b41")
+const EDGE := Color("#7c858a")
+const DARK := Color("#20262b")
+const AMBER := Color("#e5ba75")
 var detail := 0
 
 func set_detail(value: int) -> void:
@@ -19,60 +19,39 @@ func _panel(points: PackedVector2Array, color: Color, edge := 2.0) -> void:
 		draw_polyline(points,INK,edge,true)
 
 func _draw() -> void:
-	# Ceramic emitter collar and glowing induction bands.
-	_panel([Vector2(-23,25),Vector2(-21,4),Vector2(-12,-5),Vector2(12,-5),
-		Vector2(24,3),Vector2(44,25),Vector2(33,50),Vector2(-18,50)],Color("#334667"),4)
-	for i in 3:
-		var v := Vector2(4*i,8*i)
-		draw_polyline([Vector2(-19,14)+v,Vector2(-10,5)+v,Vector2(13,5)+v,
-			Vector2(26,14)+v],TEAL,5,true)
-		draw_line(Vector2(-10,4)+v,Vector2(12,4)+v,LIGHT,2,true)
-	# Rear housing, shadow face and two flared fins.
-	_panel([Vector2(-32,40),Vector2(-15,24),Vector2(39,24),Vector2(72,43),
-		Vector2(182,210),Vector2(-55,210)],Color("#19263d"),5)
-	_panel([Vector2(-42,89),Vector2(-37,40),Vector2(-22,27),Vector2(-8,27),
-		Vector2(-17,96),Vector2(-43,134)],Color("#86a0b6"),3)
-	_panel([Vector2(-37,42),Vector2(-22,27),Vector2(-8,27),Vector2(-20,42)],Color("#eff9ff"),0)
-	_panel([Vector2(42,26),Vector2(60,30),Vector2(87,47),Vector2(184,172),
-		Vector2(147,172)],Color("#587395"),4)
-	_panel([Vector2(42,26),Vector2(60,30),Vector2(87,47),Vector2(67,46)],Color("#bccfe3"),0)
-	draw_line(Vector2(69,54),Vector2(132,134),ORANGE,7,true)
-	# Recessed energy channel between the fins.
-	_panel([Vector2(-6,32),Vector2(35,32),Vector2(82,87),Vector2(-13,87)],Color("#425774"))
-	_panel([Vector2(3,36),Vector2(28,36),Vector2(55,76),Vector2(5,76)],INK)
+	# Long, matte charcoal silhouette, with bright edges separating the faces.
+	_panel([Vector2(-13,-4),Vector2(13,-4),Vector2(23,15),Vector2(57,91),Vector2(23,99),Vector2(-17,23)],DARK,4)
+	_panel([Vector2(-7,0),Vector2(8,0),Vector2(17,14),Vector2(44,84),Vector2(18,78)],METAL,0)
+	draw_line(Vector2(5,4),Vector2(36,77),EDGE,3,true)
+	_panel([Vector2(-20,58),Vector2(23,38),Vector2(48,44),Vector2(91,118),Vector2(22,143),Vector2(-29,91)],METAL,4)
+	_panel([Vector2(-19,58),Vector2(23,38),Vector2(48,44),Vector2(29,66),Vector2(-21,82)],EDGE,1)
 	for i in 4:
-		var d := float(i)*9.0
-		draw_line(Vector2(8+d*0.15,42+d),Vector2(27+d*0.66,42+d),LIGHT if i<2 else TEAL,4,true)
-	# Faceted ivory shell wraps around the backlit infinity display.
-	_panel([Vector2(-54,140),Vector2(-32,98),Vector2(-8,76),Vector2(76,76),
-		Vector2(113,97),Vector2(191,201),Vector2(-58,201)],Color("#8098b4"),4)
-	_panel([Vector2(-32,98),Vector2(-8,76),Vector2(76,76),Vector2(113,97),
-		Vector2(83,103),Vector2(-9,103)],Color("#e0edf5"))
-	draw_line(Vector2(-6,80),Vector2(74,80),Color.WHITE,3,true)
-	_panel([Vector2(112,100),Vector2(190,200),Vector2(132,200),Vector2(86,105)],Color("#3d506f"))
-	_panel([Vector2(-16,90),Vector2(75,90),Vector2(110,117),Vector2(149,206),
-		Vector2(-44,206),Vector2(-35,115)],Color("#283950"),4)
-	_panel([Vector2(-6,100),Vector2(70,100),Vector2(92,118),Vector2(101,148),
-		Vector2(-18,148),Vector2(-18,117)],INK)
-	draw_polyline([Vector2(-13,127),Vector2(-13,117),Vector2(-4,105),
-		Vector2(68,105),Vector2(84,118)],TEAL,2,true)
+		var k := Vector2(7*i,10*i)
+		draw_line(Vector2(-13,86)+k,Vector2(16,73)+k,INK,6,true)
+	# The main prop and graphic lower grip form a recognisable automatic arcade silhouette.
+	_panel([Vector2(-28,97),Vector2(31,66),Vector2(70,78),Vector2(96,113),Vector2(159,195),Vector2(-44,215)],DARK,5)
+	_panel([Vector2(-26,97),Vector2(31,66),Vector2(70,78),Vector2(82,98),Vector2(26,108),Vector2(-29,121)],Color("#677175"),2)
+	_panel([Vector2(71,103),Vector2(98,117),Vector2(170,201),Vector2(121,213),Vector2(67,145)],Color("#151b20"),4)
+	_panel([Vector2(-16,113),Vector2(40,94),Vector2(81,107),Vector2(117,164),Vector2(87,199),Vector2(-42,211)],METAL,4)
+	_panel([Vector2(-10,122),Vector2(36,110),Vector2(72,117),Vector2(96,150),Vector2(-17,163)],Color("#424b50"),2)
+	_panel([Vector2(-25,149),Vector2(-43,211),Vector2(1,214),Vector2(27,166)],Color("#171e22"),4)
+	_panel([Vector2(54,156),Vector2(108,146),Vector2(150,212),Vector2(90,230)],Color("#252b30"),4)
+	draw_line(Vector2(63,161),Vector2(94,218),EDGE,2,true)
+	# A small fictional counter plate; the actual ammunition is infinite.
+	_panel([Vector2(8,126),Vector2(52,116),Vector2(67,135),Vector2(17,149)],INK,2)
 	var symbol := PackedVector2Array()
-	for i in 49:
-		var a := i*TAU/48.0
-		symbol.append(Vector2(36+21*sin(a),126+9*sin(2*a)))
-	draw_polyline(symbol,Color("#0f687e"),9,true)
-	draw_polyline(symbol,LIGHT,4,true)
-	for i in 3:
-		var offset := Vector2(i*6,i*12)
-		draw_line(Vector2(116,122)+offset,Vector2(122,118)+offset,INK,6,true)
-	draw_line(Vector2(-37,112),Vector2(-50,157),ORANGE,7,true)
+	for i in 33:
+		var a := i*TAU/32.0
+		symbol.append(Vector2(36+18*sin(a),133+7*sin(2*a)-4*sin(a)))
+	draw_polyline(symbol,AMBER,2.6,true)
 	if detail >= 2:
-		# Small inlaid lines and a soft perimeter glint in the desktop tiers.
-		draw_polyline([Vector2(-41,137),Vector2(-24,106),Vector2(-13,101)],Color("#cfdee9"),2,true)
-		draw_polyline([Vector2(89,101),Vector2(107,117),Vector2(134,176)],Color("#9bb6cf"),2,true)
-		draw_line(Vector2(-28,144),Vector2(-35,173),Color("#e4b077"),1.5,true)
-	if detail == 3:
+		draw_polyline([Vector2(-28,177),Vector2(-14,151),Vector2(-7,149)],EDGE,1.8,true)
+		draw_polyline([Vector2(82,108),Vector2(99,120),Vector2(119,149)],EDGE,1.7,true)
 		for i in 3:
-			var v := Vector2(i*3,i*6)
-			draw_line(Vector2(13,153)+v,Vector2(80,153)+v,Color("#7f9db3"),1.0,true)
-		draw_line(Vector2(116,108),Vector2(143,145),Color("#759aaf"),2,true)
+			var offset := Vector2(i*12,-i*3)
+			draw_circle(Vector2(2,117)+offset,2,Color("#b7bfc0"))
+	if detail == 3:
+		for i in 5:
+			var k := Vector2(i*4,i*7)
+			draw_line(Vector2(82,161)+k,Vector2(100,155)+k,Color("#4a5256"),1.4,true)
+		draw_line(Vector2(-8,52),Vector2(18,95),Color("#b0b7ba"),1.3,true)

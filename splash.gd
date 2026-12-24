@@ -84,7 +84,6 @@ func _ready() -> void:
 	if get_parent().player.touch_mode:
 		touch = Touch.new()
 		touch.name = "ControlesTactiles"
-		touch.fire_enabled = get_parent().game_mode == "dlc3"
 		add_child(touch)
 		get_parent().player.touch_controls = touch
 	update_state(false)

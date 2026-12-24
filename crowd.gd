@@ -59,6 +59,8 @@ var visible_slots := PackedInt32Array()
 var batch_bounds: Array[AABB] = []
 var in_range: Array[Dictionary] = []
 var nearby: Array[Dictionary] = []
+# Fictional arcade targets on the floor, separate from active pedestrians.
+var down_nearby: Array[Dictionary] = []
 var sight_range := SIGHT_RANGE
 var walk_time := 0.0
 var dirty := false
@@ -295,6 +297,7 @@ func _physics_process(delta: float) -> void:
 		return
 	in_range.clear()
 	nearby.clear()
+	down_nearby.clear()
 	space_grid.clear()
 	space_tick = 1-space_tick
 	var space_bin_count := 0
@@ -310,6 +313,8 @@ func _physics_process(delta: float) -> void:
 				defeated[npc.serial] = minf(1.0,progress+delta/FALL_SECONDS)
 			var down_distance: float = npc.render_pos.distance_squared_to(target)
 			if down_distance <= draw_range_squared:
+				if down_distance <= (sight_range + 2.0)*(sight_range + 2.0):
+					down_nearby.append(npc)
 				npc.lod = 0 if down_distance < lod_distances.x*lod_distances.x else (1 if down_distance < lod_distances.y*lod_distances.y else 2)
 				in_range.append(npc)
 			continue

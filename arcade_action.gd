@@ -28,6 +28,7 @@ var red_mat := StandardMaterial3D.new()
 var drop_mesh := SphereMesh.new()
 var marks: Array[MeshInstance3D] = []
 var mark_mesh := ArrayMesh.new()
+var mark_by_serial := {}
 
 func setup(p: CharacterBody3D, people: Node3D, settings: Graphics) -> void:
 	player = p
@@ -73,7 +74,9 @@ func _update_quality() -> void:
 	while effects.size() > BURST_LIMITS[detail]:
 		effects.pop_front().queue_free()
 	while marks.size() > MARK_LIMITS[detail]:
-		marks.pop_front().queue_free()
+		var old: MeshInstance3D = marks.pop_front()
+		_forget_mark(old)
+		old.queue_free()
 
 func _control_changed(value: bool) -> void:
 	visible = value
@@ -96,31 +99,42 @@ func _physics_process(delta: float) -> void:
 		hit = maxf(0.0,hit-delta)
 		_update_blaster()
 		overlay.queue_redraw()
-	var firing: bool = player.touch_controls.firing() if player.touch_mode and is_instance_valid(player.touch_controls) else Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var firing: bool = player.touch_mode or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	if firing and clock <= 0.0:
 		clock = STEP
 		shoot()
+
+func _target_pose(npc: Dictionary) -> Array[Vector3]:
+	if crowd.defeated.has(npc.serial):
+		var pose: Transform3D = npc.get("rest_pose",crowd._fall_pose(npc,crowd.defeated[npc.serial]))
+		return [pose*Vector3(0,1.02,0),pose*Vector3(0,1.63,0),pose*Vector3(0,0.12,0)]
+	return [sight.body_center(npc),sight.head_position(npc),sight.body_feet(npc)]
 
 func candidate() -> Dictionary:
 	var camera: Camera3D = player.camera
 	var center := overlay.size*0.5
 	var best: Dictionary = {}
 	var best_distance := RANGE+1.0
-	for npc: Dictionary in crowd.nearby:
-		if crowd.defeated.has(npc.serial) or not npc.get("adult",false):
+	for npc: Dictionary in crowd.nearby + crowd.down_nearby:
+		if not npc.get("adult",false):
 			continue
-		var point: Vector3 = sight.body_center(npc)
+		var points := _target_pose(npc)
+		var point := points[0]
 		var d := camera.global_position.distance_to(point)
 		if d > RANGE or d >= best_distance or not camera.is_position_in_frustum(point):
 			continue
-		var top: Vector3 = sight.head_position(npc)
-		var foot: Vector3 = sight.body_feet(npc)
-		var h := camera.unproject_position(top)
-		var f := camera.unproject_position(foot)
+		var h := camera.unproject_position(points[1])
+		var f := camera.unproject_position(points[2])
 		var width := maxf(8.0,h.distance_to(f)*0.24)
-		var box := Rect2(h,Vector2.ZERO).expand(f).expand(camera.unproject_position(point)).grow_individual(width,4,width,4)
-		if not box.has_point(center):
-			continue
+		if crowd.defeated.has(npc.serial):
+			# Select the visible floor silhouette instead of its old upright rectangle.
+			var near := Geometry2D.get_closest_point_to_segment(center,h,f)
+			if center.distance_to(near) > maxf(9.0,width):
+				continue
+		else:
+			var box := Rect2(h,Vector2.ZERO).expand(f).expand(camera.unproject_position(point)).grow_individual(width,4,width,4)
+			if not box.has_point(center):
+				continue
 		var ray := PhysicsRayQueryParameters3D.create(camera.global_position,point)
 		ray.exclude = [player.get_rid()]
 		if not player.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
@@ -137,15 +151,19 @@ func shoot() -> void:
 	sound.play()
 	_update_blaster()
 	var npc := candidate()
-	if not npc.is_empty() and crowd.defeat(npc):
-		total += 1
+	if not npc.is_empty():
+		var point := _target_pose(npc)[0]
+		var first: bool = crowd.defeat(npc)
+		if first:
+			total += 1
 		hit = CONFIRM
-		_burst(sight.body_center(npc))
-		var feet := Vector3(npc.render_pos.x,npc.floor_y+0.012,npc.render_pos.y)
-		_mark(feet + npc.fall_axis * 0.75)
+		_burst(point,not first)
+		var feet := Vector3(npc.render_pos.x,npc.floor_y+0.016,npc.render_pos.y)
+		var stain: Vector3 = feet + npc.fall_axis * 0.75 if first else Vector3(point.x,feet.y,point.z)
+		_mark(stain,npc.serial)
 	overlay.queue_redraw()
 
-func _burst(point: Vector3) -> void:
+func _burst(point: Vector3, down := false) -> void:
 	# Recycle a small ring, including during sustained fire.
 	var p: CPUParticles3D
 	if effects.size() >= BURST_LIMITS[detail]:
@@ -173,7 +191,10 @@ func _burst(point: Vector3) -> void:
 	p.emitting = false
 	p.amount = DROP_COUNTS[detail]
 	p.global_position = point
-	p.direction = (point-player.camera.global_position).normalized() + Vector3.UP * 0.6
+	p.lifetime = 0.85 if down else 0.59
+	p.initial_velocity_min = 0.55 if down else 1.2
+	p.initial_velocity_max = 2.6 if down else 3.9
+	p.direction = Vector3.UP + (point-player.camera.global_position).normalized() * 0.25 if down else (point-player.camera.global_position).normalized() + Vector3.UP * 0.6
 	p.restart()
 	p.emitting = true
 
@@ -197,29 +218,48 @@ func _build_splatter() -> void:
 				surface.add_vertex(offset + Vector3(cos(a),0,sin(a))*r)
 	mark_mesh = surface.commit()
 
-func _mark(pos: Vector3) -> void:
-	var mark: MeshInstance3D
-	if marks.size() >= MARK_LIMITS[detail]:
-		mark = marks.pop_front()
+func _forget_mark(mark: MeshInstance3D) -> void:
+	var old: int = mark.get_meta("serial",-1)
+	if mark_by_serial.get(old) == mark:
+		mark_by_serial.erase(old)
+	if mark.has_meta("spread"):
+		(mark.get_meta("spread") as Tween).kill()
+
+func _mark(pos: Vector3, serial: int) -> void:
+	var mark: MeshInstance3D = mark_by_serial.get(serial)
+	var volume := 1.0
+	if is_instance_valid(mark):
+		# One bounded, slowly spreading stain per actor, not one mesh per shot.
+		marks.erase(mark)
+		volume = minf(2.65 if detail >= 2 else 1.85,float(mark.get_meta("volume",1.0))+0.17)
+		_forget_mark(mark)
 	else:
-		mark = MeshInstance3D.new()
-		mark.mesh = mark_mesh
-		mark.material_override = red_mat
-		mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		crowd.add_child(mark)
+		if marks.size() >= MARK_LIMITS[detail]:
+			mark = marks.pop_front()
+			_forget_mark(mark)
+		else:
+			mark = MeshInstance3D.new()
+			mark.mesh = mark_mesh
+			mark.material_override = red_mat
+			mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			crowd.add_child(mark)
+		mark.global_position = pos
+		mark.rotation.y = serial * 2.4
+		mark.scale = Vector3(0.2,1,0.15)
 	marks.append(mark)
-	mark.global_position = pos
-	mark.rotation.y = total * 2.4
-	mark.scale = Vector3(0.20,1,0.15)
+	mark.set_meta("serial",serial)
+	mark.set_meta("volume",volume)
+	mark_by_serial[serial] = mark
 	var spread := mark.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	spread.tween_property(mark,"scale",Vector3(1.32,1,0.85),0.42).set_delay(0.26)
+	mark.set_meta("spread",spread)
+	spread.tween_property(mark,"scale",Vector3(1.32*volume,1,0.85*volume),0.42)
 
 func _update_blaster() -> void:
 	var sz := overlay.size
 	var unit := minf(sz.x,sz.y)/720.0
 	var x := sz.x*0.59
 	if player.touch_mode:
-		x = minf(x,sz.x-158.0-unit*184.0)
+		x = minf(sz.x*0.65,sz.x-unit*184.0)
 	var kick := sin(PI*flash/PULSE)
 	blaster.scale = Vector2.ONE*unit
 	blaster.position = Vector2(x,sz.y-157.0*unit) + Vector2(5,9)*unit*kick
@@ -229,7 +269,7 @@ func _draw_hud() -> void:
 	var font := ThemeDB.fallback_font
 	var center := overlay.size*0.5
 	var origin := Vector2(20,94 if player.touch_mode else 72)
-	var label := "DLC3   ·   %d   /   ∞" % total
+	var label := ("DLC3   ·   %d   /   ∞   ·   AUTO" if player.touch_mode else "DLC3   ·   %d   /   ∞") % total
 	overlay.draw_string_outline(font,origin,label,HORIZONTAL_ALIGNMENT_LEFT,-1,24,6,Color("#131c25"))
 	overlay.draw_string(font,origin,label,HORIZONTAL_ALIGNMENT_LEFT,-1,24,Color.WHITE)
 	var energy := flash/PULSE
@@ -247,24 +287,23 @@ func _draw_hud() -> void:
 func _draw_pulse(center: Vector2, energy: float) -> void:
 	var source := blaster.position
 	var unit := blaster.scale.x
-	var start := source.lerp(center,1.0-energy)
-	var end := source.lerp(center,minf(1.0,1.48-energy))
-	overlay.draw_line(start,end,Color(0,0.86,1,0.42*energy),8*unit,true)
-	overlay.draw_line(start,end,Color(0.90,1,1,energy),3*unit,true)
+	# A brief discrete warm streak, not a continuous light beam.
+	var direction := (center-source).normalized()
+	var end := source.lerp(center,1.0-energy)
+	var start := end-direction*minf(26.0*unit,source.distance_to(end))
+	overlay.draw_line(start,end,Color(1.0,0.78,0.36,energy*0.82),maxf(1.0,2.1*unit),true)
 	var radius := unit*energy
-	if detail == 3:
-		# Extra halo and echo on Alto; no full-screen flash.
-		overlay.draw_line(source.lerp(center,maxf(0.0,0.90-energy)),end,Color(0.20,0.78,1,0.13*energy),15*unit,true)
-		overlay.draw_arc(source,(60-28*energy)*unit,0,TAU,28,Color(0.16,0.70,1,0.25*energy),2.0*unit,true)
+	if detail >= 2:
 		for i in 5:
-			var fling := Vector2.RIGHT.rotated(i*TAU/5+shots*2.4)
-			overlay.draw_circle(source+fling*unit*(64.0-18.0*energy),2.4*radius,Color(0.5,0.97,1,energy))
-	overlay.draw_circle(source,54*radius,Color(0.12,0.85,1,0.18*energy))
-	overlay.draw_arc(source,(45-26*energy)*unit,0,TAU,24,Color(0.50,1,1,energy),2*unit,true)
-	var rays := 10 if detail == 3 else (6 if detail > 0 else 4)
+			var drift := Vector2.RIGHT.rotated(i*TAU/5.0+shots*2.4)
+			overlay.draw_circle(source+drift*unit*(39.0-14.0*energy),2.25*radius,Color(1.0,0.68,0.25,energy))
+	if detail == 3:
+		overlay.draw_circle(source+Vector2(10,-14)*unit,unit*(27-8*energy),Color(0.43,0.40,0.36,0.11*energy))
+	var rays := 8 if detail >= 2 else 5
 	for i in rays:
 		var ray := Vector2.RIGHT.rotated(i*TAU/rays+shots*2.4)
-		var spread := ray.orthogonal()*radius*8
-		var tip := source+ray*radius*(48 if i%2 else 29)
-		overlay.draw_colored_polygon([source-spread,tip,source+spread],Color(0.18,0.94,1,energy))
-	overlay.draw_circle(source,16*radius,Color(0.98,1,0.9,energy))
+		var spread := ray.orthogonal()*radius*6
+		var tip := source+ray*radius*(38 if i%2 else 24)
+		overlay.draw_colored_polygon([source-spread,tip,source+spread],Color(1.0,0.58,0.14,energy))
+	overlay.draw_circle(source,13*radius,Color(1.0,0.80,0.35,energy))
+	overlay.draw_circle(source,7*radius,Color(1.0,0.96,0.78,energy))

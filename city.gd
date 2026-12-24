@@ -84,6 +84,7 @@ func _ready() -> void:
 	submit_batches()
 	player = Player.new()
 	player.name = "Explorador"
+	player.arcade_mode = game_mode == "dlc3"
 	player.position = Vector3(7.7, 0.23, 21.0)
 	player.rotation.y = 0.26
 	add_child(player)
