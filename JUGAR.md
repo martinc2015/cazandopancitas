@@ -4,7 +4,11 @@ Prototipo de exploración urbana en primera persona. Mantené la mirada en el ab
 
 ## Abrirlo
 
-Ejecutá `JugarCazando.cmd` en Windows o importá `project.godot` en Godot 4.4 o posterior y presioná F5. El lanzador genera el pie de versión automáticamente desde el commit local si Python está instalado. El proyecto arranca en ventana; no pide pantalla completa.
+**Juego de Windows exportado:** extraé el ZIP completo y ejecutá `JugarCazando.exe`. Dejá `JugarCazando.pck` en la misma carpeta. No requiere instalar Godot, Python ni Git.
+
+**Desde el repositorio:** ejecutá `JugarCazando.cmd`. Busca Godot 4.7.2 junto al proyecto, en el PATH y en instalaciones habituales; también acepta la variable `GODOT_EXE` con la ruta completa de un editor Godot 4. Si no encuentra el motor, muestra el diagnóstico. Antes de jugar, importa automáticamente los recursos nuevos (incluidos los que llegaron por `git pull`) y guarda un registro si falla. Genera el pie de versión desde el commit local si Python y Git están instalados. El juego arranca en ventana; no pide pantalla completa.
+
+**Exportar nuevamente:** con el editor Godot 4.7.2 y sus plantillas de exportación instalados, seleccioná el perfil Windows. Desde una consola, después de importar el proyecto, podés ejecutar `godot --headless --path . --export-release Windows ../Sano-Windows/JugarCazando.exe`. No se debe separar el EXE de su PCK.
 
 - En la portada elegí Jugar con clic o Enter. Configuración permite elegir la calidad antes de entrar. En Windows también podés elegir Salir.
 - W, A, S, D o flechas: caminar.
