@@ -13,6 +13,7 @@ var footer: Label
 
 func _set_game_title(mode: String) -> void:
 	match mode:
+		"dlc3": get_window().title = "DLC3 · Acción"
 		"dlc2": get_window().title = "Cazando Quesitos"
 		"dlc": get_window().title = "Cazando Tomboys"
 		_: get_window().title = str(ProjectSettings.get_setting("application/config/name"))
@@ -56,10 +57,12 @@ func _ready() -> void:
 		if child is Button:
 			child.offset_top -= 58
 			child.offset_bottom -= 58
-	var dlc := _button("DLC", -112, true)
+	var dlc := _button("DLC", -224, true)
 	dlc.pressed.connect(_start_game.bind("dlc"))
-	var dlc2 := _button("DLC2", 112, true)
+	var dlc2 := _button("DLC2", 0, true)
 	dlc2.pressed.connect(_start_game.bind("dlc2"))
+	var dlc3 := _button("DLC3", 224, true)
+	dlc3.pressed.connect(_start_game.bind("dlc3"))
 	play.pressed.connect(_start_game.bind("original"))
 	play.grab_focus()
 

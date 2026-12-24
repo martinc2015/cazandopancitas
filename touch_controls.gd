@@ -3,6 +3,14 @@ extends Control
 var look_delta := Vector2.ZERO
 var look_id := -1
 var learned := false
+var fire_enabled := false
+var fire_id := -1
+
+func fire_box() -> Rect2:
+	return Rect2(size-Vector2(152,126),Vector2(128,102))
+
+func firing() -> bool:
+	return fire_enabled and fire_id >= 0
 
 static func enabled() -> bool:
 	if OS.has_feature("web"):
@@ -17,6 +25,7 @@ func _ready() -> void:
 
 func clear() -> void:
 	look_id = -1
+	fire_id = -1
 	look_delta = Vector2.ZERO
 	queue_redraw()
 
@@ -32,6 +41,12 @@ func _input(event: InputEvent) -> void:
 		if not event.pressed or event.canceled:
 			if event.index == look_id:
 				look_id = -1
+			if event.index == fire_id:
+				fire_id = -1
+				queue_redraw()
+		elif fire_enabled and fire_id == -1 and fire_box().has_point(event.position):
+			fire_id = event.index
+			queue_redraw()
 		elif look_id == -1:
 			look_id = event.index
 		get_viewport().set_input_as_handled()
@@ -44,6 +59,11 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _draw() -> void:
+	if fire_enabled:
+		var box := fire_box()
+		draw_circle(box.get_center(),46,Color("#dd384aaf") if firing() else Color("#9b2836b8"))
+		draw_arc(box.get_center(),46,0.0,TAU,40,Color("#fff2e5"),3.0,true)
+		draw_string(ThemeDB.fallback_font,box.position+Vector2(11,59),"DISPARAR",HORIZONTAL_ALIGNMENT_CENTER,106,20,Color.WHITE)
 	if not learned:
 		var font := ThemeDB.fallback_font
 		var hint := "Arrastrá para mirar"

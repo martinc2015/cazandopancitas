@@ -62,6 +62,15 @@ var nearby: Array[Dictionary] = []
 var sight_range := SIGHT_RANGE
 var walk_time := 0.0
 var dirty := false
+var defeated := {}
+
+func defeat(npc: Dictionary) -> bool:
+	if defeated.has(npc.serial):
+		return false
+	defeated[npc.serial] = 0.0
+	npc.contacts.clear()
+	dirty = true
+	return true
 var space_grid := {}
 var space_bins: Array[Array] = []
 var space_tick := 0
@@ -289,6 +298,13 @@ func _physics_process(delta: float) -> void:
 	var working_range_squared := working_range*working_range
 	var draw_range_squared := lod_distances.z*lod_distances.z
 	for npc in walkers:
+		if defeated.has(npc.serial):
+			defeated[npc.serial] = minf(1.0,float(defeated[npc.serial])+delta*3.0)
+			var down_distance: float = npc.render_pos.distance_squared_to(target)
+			if down_distance <= draw_range_squared:
+				npc.lod = 0 if down_distance < lod_distances.x*lod_distances.x else (1 if down_distance < lod_distances.y*lod_distances.y else 2)
+				in_range.append(npc)
+			continue
 		_advance(npc,delta)
 		var here: Vector2 = npc.route_pos
 		var distance_squared := here.distance_squared_to(target)
@@ -315,6 +331,8 @@ func _physics_process(delta: float) -> void:
 			npc.space_offset = Vector2.ZERO
 			npc.space_ready = false
 	for npc in in_range:
+		if defeated.has(npc.serial):
+			continue
 		# Alternate adjacent walkers to spread neighbor-query cost; movement stays per tick.
 		if not npc.space_ready or (int(npc.serial) & 1) == space_tick:
 			npc.space_bend = _separation(npc)
@@ -324,8 +342,12 @@ func _physics_process(delta: float) -> void:
 	# Two neighbors avoiding a third can step towards each other. Resolve each
 	# local pair once, at a bounded speed and inside the obstacle-free corridor.
 	for npc in in_range:
+		if defeated.has(npc.serial):
+			continue
 		var here: Vector2 = npc.route_pos + npc.space_offset
 		for other in npc.contacts:
+			if defeated.has(other.serial):
+				continue
 			var away: Vector2 = here - (other.route_pos + other.space_offset)
 			var gap := away.length()
 			if gap >= PASSING_GAP or gap < 0.0001:
@@ -335,6 +357,8 @@ func _physics_process(delta: float) -> void:
 			other.space_offset = (other.space_offset - shift).limit_length(Paths.SIDESTEP)
 			here = npc.route_pos + npc.space_offset
 	for npc in in_range:
+		if defeated.has(npc.serial):
+			continue
 		npc.render_pos = npc.route_pos + npc.space_offset
 		npc.floor_y = surface_height(npc.render_pos)
 
@@ -442,8 +466,17 @@ func _push_visible(npc: Dictionary, here: Vector2, level: int) -> void:
 	bounds.position += Vector3(here.x,npc.floor_y,here.y)
 	batch_bounds[style] = bounds if slot == 0 else batch_bounds[style].merge(bounds)
 	var rot := Basis(Vector3.UP,npc.yaw).scaled_local(Vector3(npc.wide,npc.tall,npc.wide))
-	batches[style].set_instance_custom_data(slot,npc.gait)
-	batches[style].set_instance_transform(slot,Transform3D(rot,Vector3(here.x,npc.floor_y,here.y)))
+	var gait: Color = npc.gait
+	var origin := Vector3(here.x,npc.floor_y,here.y)
+	if defeated.has(npc.serial):
+		var lean := smoothstep(0.0,1.0,float(defeated[npc.serial]))
+		rot = Basis(Vector3.UP,npc.yaw) * Basis(Vector3.RIGHT,lean*PI*0.5) * Basis.from_scale(Vector3(npc.wide,npc.tall,npc.wide))
+		origin.y += lean*0.17
+		gait.g = 0.0
+		# Include the horizontal figure in this batch's culling bounds.
+		batch_bounds[style] = batch_bounds[style].merge(AABB(origin-Vector3(2.0,0.2,2.0),Vector3(4.0,2.6,4.0)))
+	batches[style].set_instance_custom_data(slot,gait)
+	batches[style].set_instance_transform(slot,Transform3D(rot,origin))
 
 static func mesh_asset(style: int, level: int) -> String:
 	return "res://assets/peatones/humano_%02d_%s.res" % [style,["cerca","medio","lejos"][level]]

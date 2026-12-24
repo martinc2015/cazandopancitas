@@ -28,7 +28,7 @@ func _ready() -> void:
 	stack.add_theme_constant_override("separation", 15)
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cent.add_child(stack)
-	for item in [["N U E V O   D I S T R I T O     /     0 1", 16, Color("#6cebf1")], [("CAZANDO QUESITOS" if get_parent().game_mode == "dlc2" else ("CAZANDO TOMBOYS" if get_parent().tomboy_mode else "CAZANDO PANCITAS")), 48, Color("#f0f6f7")], ["Exploración urbana en primera persona", 20, Color("#a5bccb")], [("Clic para mirar y jugar" if OS.has_feature("web") else "Volvé a la ventana para retomar"), 24, Color("#ffd78a")], ["F2  ·  Opciones gráficas    /    WASD o flechas  ·  Ratón para mirar  ·  Shift para correr / Ctrl o C para agacharte / Espacio para saltar  ·  Esc para pausar", 15, Color("#bcd3df")]]:
+	for item in [["N U E V O   D I S T R I T O     /     0 1", 16, Color("#6cebf1")], [("DLC3 · ACCIÓN" if get_parent().game_mode == "dlc3" else ("CAZANDO QUESITOS" if get_parent().game_mode == "dlc2" else ("CAZANDO TOMBOYS" if get_parent().tomboy_mode else "CAZANDO PANCITAS"))), 48, Color("#f0f6f7")], ["Exploración urbana en primera persona", 20, Color("#a5bccb")], [("Clic para mirar y jugar" if OS.has_feature("web") else "Volvé a la ventana para retomar"), 24, Color("#ffd78a")], ["F2  ·  Opciones gráficas    /    WASD o flechas  ·  Ratón para mirar  ·  Shift para correr / Ctrl o C para agacharte / Espacio para saltar  ·  Esc para pausar", 15, Color("#bcd3df")]]:
 		var label := Label.new()
 		label.text = item[0]
 		if item[1] == 48:
@@ -84,6 +84,7 @@ func _ready() -> void:
 	if get_parent().player.touch_mode:
 		touch = Touch.new()
 		touch.name = "ControlesTactiles"
+		touch.fire_enabled = get_parent().game_mode == "dlc3"
 		add_child(touch)
 		get_parent().player.touch_controls = touch
 	update_state(false)
@@ -104,7 +105,7 @@ func update_state(locked: bool) -> void:
 	bottom.visible = locked and touch == null
 	if touch:
 		touch.visible = locked and not get_tree().paused
-	bottom.text = CONTROLS + ("    /    Clic para capturar el ratón" if locked and get_parent().player.web_free_look else "")
+	bottom.text = (CONTROLS + "    /    Clic sostenido: disparar" if get_parent().game_mode == "dlc3" else CONTROLS) + ("    /    Clic para capturar el ratón" if locked and get_parent().player.web_free_look else "")
 
 func _pause() -> void:
 	var player = get_parent().player

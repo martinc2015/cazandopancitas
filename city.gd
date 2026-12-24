@@ -14,6 +14,7 @@ const Player := preload("res://player.gd")
 const Splash := preload("res://splash.gd")
 const Cheese := preload("res://floating_cheese.gd")
 const Detection := preload("res://detection.gd")
+const Arcade := preload("res://arcade_action.gd")
 const Surface := preload("res://surface.gdshader")
 const HORIZON := preload("res://horizon_building.gdshader")
 const GRID := 48.0
@@ -93,7 +94,7 @@ func _ready() -> void:
 		var people = load("res://crowd.gd").new()
 		people.name = "Peatones"
 		people.navigation = pedestrian_paths
-		people.sight_range = Detection.DLC_DISTANCE + 1.0 if tomboy_mode or game_mode == "dlc2" else people.SIGHT_RANGE
+		people.sight_range = Arcade.RANGE + 1.0 if game_mode == "dlc3" else (Detection.DLC_DISTANCE + 1.0 if tomboy_mode or game_mode == "dlc2" else people.SIGHT_RANGE)
 		add_child(people)
 		if OS.has_feature("web"):
 			await people.setup(player)
@@ -111,12 +112,18 @@ func _ready() -> void:
 	add_child(hud)
 	player.state_changed.connect(hud.update_state)
 	player.pause_requested.connect(hud._pause)
-	var detection := Detection.new()
-	detection.name = "Deteccion"
-	detection.configure_mode(tomboy_mode,game_mode == "dlc2")
-	add_child(detection)
-	detection.setup(player, get_node("Peatones"))
-	detection.cheeses = cheese
+	if game_mode == "dlc3":
+		var arcade := Arcade.new()
+		arcade.name = "Accion"
+		add_child(arcade)
+		arcade.setup(player,get_node("Peatones"))
+	else:
+		var detection := Detection.new()
+		detection.name = "Deteccion"
+		detection.configure_mode(tomboy_mode,game_mode == "dlc2")
+		add_child(detection)
+		detection.setup(player, get_node("Peatones"))
+		detection.cheeses = cheese
 	if OS.has_feature("web"):
 		if player.touch_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			player.set_locked(true)
