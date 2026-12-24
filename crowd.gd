@@ -62,12 +62,18 @@ var nearby: Array[Dictionary] = []
 var sight_range := SIGHT_RANGE
 var walk_time := 0.0
 var dirty := false
+const FALL_SECONDS := 0.78
 var defeated := {}
 
 func defeat(npc: Dictionary) -> bool:
 	if defeated.has(npc.serial):
 		return false
 	defeated[npc.serial] = 0.0
+	var gait: Color = npc.gait
+	npc.fall_phase = fposmod(walk_time*gait.g + gait.r,1.0)
+	# Alternate a slight left/right twist without changing the route RNG.
+	npc.fall_turn = 0.32 if int(npc.serial)%2 else -0.32
+	npc.fall_axis = Basis(Vector3.UP,npc.yaw + npc.fall_turn).z
 	npc.contacts.clear()
 	dirty = true
 	return true
@@ -299,7 +305,9 @@ func _physics_process(delta: float) -> void:
 	var draw_range_squared := lod_distances.z*lod_distances.z
 	for npc in walkers:
 		if defeated.has(npc.serial):
-			defeated[npc.serial] = minf(1.0,float(defeated[npc.serial])+delta*3.0)
+			var progress: float = defeated[npc.serial]
+			if progress < 1.0:
+				defeated[npc.serial] = minf(1.0,progress+delta/FALL_SECONDS)
 			var down_distance: float = npc.render_pos.distance_squared_to(target)
 			if down_distance <= draw_range_squared:
 				npc.lod = 0 if down_distance < lod_distances.x*lod_distances.x else (1 if down_distance < lod_distances.y*lod_distances.y else 2)
@@ -469,14 +477,38 @@ func _push_visible(npc: Dictionary, here: Vector2, level: int) -> void:
 	var gait: Color = npc.gait
 	var origin := Vector3(here.x,npc.floor_y,here.y)
 	if defeated.has(npc.serial):
-		var lean := smoothstep(0.0,1.0,float(defeated[npc.serial]))
-		rot = Basis(Vector3.UP,npc.yaw) * Basis(Vector3.RIGHT,lean*PI*0.5) * Basis.from_scale(Vector3(npc.wide,npc.tall,npc.wide))
-		origin.y += lean*0.17
-		gait.g = 0.0
+		var t: float = defeated[npc.serial]
+		if not npc.has("rest_pose"):
+			var pose := _fall_pose(npc,t)
+			rot = pose.basis
+			origin = pose.origin
+			if t >= 1.0:
+				npc.rest_pose = pose
+		else:
+			rot = npc.rest_pose.basis
+			origin = npc.rest_pose.origin
+		# Negative speed encodes a frozen stride, preserving the appearance channels.
+		var phase: float = npc.fall_phase
+		var rest := 0.28 if phase < 0.5 else 0.78
+		gait.g = -1.0-lerpf(phase,rest,smoothstep(0.06,0.65,t))
 		# Include the horizontal figure in this batch's culling bounds.
 		batch_bounds[style] = batch_bounds[style].merge(AABB(origin-Vector3(2.0,0.2,2.0),Vector3(4.0,2.6,4.0)))
 	batches[style].set_instance_custom_data(slot,gait)
 	batches[style].set_instance_transform(slot,Transform3D(rot,origin))
+
+# Brief stagger, accelerating descent, then a small damped rebound.
+func _fall_pose(npc: Dictionary, t: float) -> Transform3D:
+	var stagger := sin(PI*minf(t/0.30,1.0))
+	var drop := clampf((t-0.10)/0.62,0.0,1.0)
+	var settle := clampf((t-0.72)/0.28,0.0,1.0)
+	var bounce := sin(PI*settle)*(1.0-settle)
+	var lean := 0.11*stagger + PI*0.5*drop*drop - 0.085*bounce
+	var turn: float = npc.fall_turn*smoothstep(0.0,0.72,t)
+	var rot := Basis(Vector3.UP,npc.yaw+turn)*Basis(Vector3.RIGHT,lean)
+	var origin := Vector3(npc.render_pos.x,npc.floor_y,npc.render_pos.y)
+	origin += npc.fall_axis*(0.08*stagger-0.25*drop)
+	origin.y += 0.175*sin(lean)*npc.wide + 0.045*bounce
+	return Transform3D(rot.scaled_local(Vector3(npc.wide,npc.tall,npc.wide)),origin)
 
 static func mesh_asset(style: int, level: int) -> String:
 	return "res://assets/peatones/humano_%02d_%s.res" % [style,["cerca","medio","lejos"][level]]

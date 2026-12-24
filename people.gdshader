@@ -45,17 +45,18 @@ void vertex(){
 		// Keep the hip inside the waistband as the pelvis turns.
 		VERTEX.x*=1.-.024*smoothstep(.91,.946,y)*(1.-smoothstep(.964,1.015,y))*torso;
 	}
+	bool down=INSTANCE_CUSTOM.g<0.;
 	float animation_time=walk_time<0.?TIME:walk_time;
-	if(VERTEX.y>1.5 && (fabric<.5 || fabric>5.5)){
+	if(!down && VERTEX.y>1.5 && (fabric<.5 || fabric>5.5)){
 		float period=3.1+2.2*variation;
 		float elapsed=mod(animation_time+INSTANCE_CUSTOM.r*period+style*.47,period);
 		float close=smoothstep(.0,.065,elapsed)*(1.-smoothstep(.083,.207,elapsed));
 		VERTEX+=CUSTOM0.xyz*close;
 	}
 	// Distance travelled per stride already includes the instance scale.
-	float phase=fract(animation_time*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r)*32.;
+	float phase=fract(down ? -1.-INSTANCE_CUSTOM.g : animation_time*INSTANCE_CUSTOM.g+INSTANCE_CUSTOM.r)*32.;
 	float posture=variation-.5;
-	if(VERTEX.y>1.52){
+	if(!down && VERTEX.y>1.52){
 		float glance=.085*sin(animation_time*.76+INSTANCE_CUSTOM.r*29.)*smoothstep(1.52,1.60,VERTEX.y);
 		mat2 yaw=mat2(vec2(cos(glance),sin(glance)),vec2(-sin(glance),cos(glance)));
 		VERTEX.xz=yaw*(VERTEX.xz-vec2(0,.04))+vec2(0,.04);
@@ -87,6 +88,19 @@ void vertex(){
 	VERTEX.z+=posture*.062*max(0.,VERTEX.y-.92);
 	VERTEX.x+=posture*.018*sin(phase*.19635)*smoothstep(.15,1.3,VERTEX.y);
 	NORMAL=normalize(mat3(m)*NORMAL)*vec3(-1,1,-1);
+	if(down){
+		// Fold at the knees and hips as the MultiMesh tilts. The feet and
+		// shoulder line settle separately, without another animation texture.
+		float up=clamp(normalize(MODEL_MATRIX[1].xyz).y,0.,1.);
+		float bend=4.*up*(1.-up);
+		float knee=1.-smoothstep(.46,.98,VERTEX.y);
+		float shin=smoothstep(.03,.48,VERTEX.y);
+		VERTEX.z-=.30*bend*knee*shin;
+		VERTEX.y-=.13*bend*shin;
+		VERTEX.z-=.16*bend*smoothstep(.99,1.68,VERTEX.y);
+		// Ease the trailing foot down to the street instead of clipping through it.
+		VERTEX.z=mix(VERTEX.z,min(VERTEX.z,.165),1.-smoothstep(0.,.25,up));
+	}
 }
 void fragment(){
 	// Stable screen-door fade keeps depth writes and the opaque MultiMesh batches.

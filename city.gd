@@ -116,7 +116,7 @@ func _ready() -> void:
 		var arcade := Arcade.new()
 		arcade.name = "Accion"
 		add_child(arcade)
-		arcade.setup(player,get_node("Peatones"))
+		arcade.setup(player,get_node("Peatones"),graphics)
 	else:
 		var detection := Detection.new()
 		detection.name = "Deteccion"
