@@ -24,11 +24,16 @@ var flash := 0.0
 var total := 0
 var shots := 0
 var effects: Array[CPUParticles3D] = []
+var mists: Array[CPUParticles3D] = []
 var red_mat := StandardMaterial3D.new()
+var mist_mat := StandardMaterial3D.new()
 var drop_mesh := SphereMesh.new()
+var mist_mesh := SphereMesh.new()
 var marks: Array[MeshInstance3D] = []
 var mark_mesh := ArrayMesh.new()
 var mark_by_serial := {}
+var muzzle_light: OmniLight3D
+var muzzle_light_t := 0.0
 
 func setup(p: CharacterBody3D, people: Node3D, settings: Graphics) -> void:
 	player = p
@@ -42,13 +47,33 @@ func setup(p: CharacterBody3D, people: Node3D, settings: Graphics) -> void:
 	sound.volume_db = -7.0
 	add_child(sound)
 	red_mat.vertex_color_use_as_albedo = true
-	red_mat.roughness = 0.85
+	red_mat.albedo_color = Color("#7a0d16")
+	red_mat.roughness = 0.92
+	red_mat.metallic = 0.02
 	red_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	drop_mesh.radius = 0.044
-	drop_mesh.height = 0.115
+	red_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	mist_mat.albedo_color = Color("#6d1018c8")
+	mist_mat.roughness = 1.0
+	mist_mat.metallic = 0.0
+	mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mist_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	drop_mesh.radius = 0.028
+	drop_mesh.height = 0.082
 	drop_mesh.radial_segments = 5
 	drop_mesh.rings = 2
+	mist_mesh.radius = 0.055
+	mist_mesh.height = 0.11
+	mist_mesh.radial_segments = 4
+	mist_mesh.rings = 1
 	_build_splatter()
+	muzzle_light = OmniLight3D.new()
+	muzzle_light.light_color = Color("#ffbf7a")
+	muzzle_light.light_energy = 0.0
+	muzzle_light.omni_range = 3.6
+	muzzle_light.shadow_enabled = false
+	muzzle_light.visible = false
+	add_child(muzzle_light)
 	overlay = Control.new()
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -73,6 +98,8 @@ func _update_quality() -> void:
 	blaster.set_detail(detail)
 	while effects.size() > BURST_LIMITS[detail]:
 		effects.pop_front().queue_free()
+	while mists.size() > BURST_LIMITS[detail]:
+		mists.pop_front().queue_free()
 	while marks.size() > MARK_LIMITS[detail]:
 		var old: MeshInstance3D = marks.pop_front()
 		_forget_mark(old)
@@ -83,6 +110,10 @@ func _control_changed(value: bool) -> void:
 	clock = 0.0
 	flash = 0.0
 	hit = 0.0
+	muzzle_light_t = 0.0
+	if is_instance_valid(muzzle_light):
+		muzzle_light.visible = false
+		muzzle_light.light_energy = 0.0
 	if not value:
 		sound.stop()
 	_update_blaster()
@@ -94,6 +125,10 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_quality()
 	clock = maxf(0.0,clock-delta)
+	if muzzle_light_t > 0.0:
+		muzzle_light_t = maxf(0.0,muzzle_light_t-delta)
+		muzzle_light.light_energy = 2.2 * (muzzle_light_t / PULSE)
+		muzzle_light.visible = muzzle_light_t > 0.0
 	if flash > 0.0 or hit > 0.0:
 		flash = maxf(0.0,flash-delta)
 		hit = maxf(0.0,hit-delta)
@@ -161,12 +196,21 @@ func shoot() -> void:
 		if first:
 			total += 1
 		hit = CONFIRM
+		_spawn_muzzle_light(point)
 		_burst(point,bool(result.already_down))
 		var feet := Vector3(npc.render_pos.x,npc.floor_y+0.016,npc.render_pos.y)
 		var on_ground: bool = first or bool(result.already_down)
 		var stain: Vector3 = feet + npc.fall_axis * 0.75 if on_ground and npc.has("fall_axis") else Vector3(point.x,feet.y,point.z)
 		_mark(stain,npc.serial)
 	overlay.queue_redraw()
+
+func _spawn_muzzle_light(point: Vector3) -> void:
+	if detail < 2 or not is_instance_valid(muzzle_light):
+		return
+	muzzle_light.global_position = point + (player.camera.global_position-point).normalized()*0.35
+	muzzle_light.light_energy = 2.2
+	muzzle_light_t = PULSE
+	muzzle_light.visible = true
 
 func _burst(point: Vector3, down := false) -> void:
 	# Recycle a small ring, including during sustained fire.
@@ -176,18 +220,20 @@ func _burst(point: Vector3, down := false) -> void:
 	else:
 		p = CPUParticles3D.new()
 		p.emitting = false
-		p.lifetime = 0.59
 		p.one_shot = true
-		p.explosiveness = 1.0
-		p.spread = 78.0
-		p.gravity = Vector3(0,-10,0)
-		p.initial_velocity_min = 1.2
-		p.initial_velocity_max = 3.9
-		p.scale_amount_min = 0.35
-		p.scale_amount_max = 1.25
+		p.explosiveness = 0.96
+		p.randomness = 0.35
+		p.spread = 64.0
+		p.gravity = Vector3(0,-10.5,0)
+		p.damping_min = 2.0
+		p.damping_max = 5.5
+		p.angle_min = -180.0
+		p.angle_max = 180.0
+		p.scale_amount_min = 0.28
+		p.scale_amount_max = 1.15
 		p.particle_flag_align_y = true
 		p.color_ramp = Gradient.new()
-		p.color_ramp.colors = PackedColorArray([Color("#9d0d16"),Color("#470209")])
+		p.color_ramp.colors = PackedColorArray([Color("#7a1018"),Color("#3a060b")])
 		p.mesh = drop_mesh
 		p.material_override = red_mat
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -196,12 +242,51 @@ func _burst(point: Vector3, down := false) -> void:
 	p.emitting = false
 	p.amount = DROP_COUNTS[detail]
 	p.global_position = point
-	p.lifetime = 0.85 if down else 0.59
-	p.initial_velocity_min = 0.55 if down else 1.2
-	p.initial_velocity_max = 2.6 if down else 3.9
-	p.direction = Vector3.UP + (point-player.camera.global_position).normalized() * 0.25 if down else (point-player.camera.global_position).normalized() + Vector3.UP * 0.6
+	p.lifetime = 0.78 if down else 0.54
+	p.initial_velocity_min = 0.45 if down else 1.1
+	p.initial_velocity_max = 2.2 if down else 3.6
+	p.scale_amount_min = 0.24 if down else 0.28
+	p.scale_amount_max = 0.95 if down else 1.15
+	p.spread = 72.0 if down else 58.0
+	p.direction = Vector3.UP + (point-player.camera.global_position).normalized() * 0.18 if down else (point-player.camera.global_position).normalized() + Vector3.UP * 0.55
 	p.restart()
 	p.emitting = true
+	_spawn_mist(point,down)
+
+func _spawn_mist(point: Vector3, down := false) -> void:
+	if detail < 1:
+		return
+	var m: CPUParticles3D
+	if mists.size() >= BURST_LIMITS[detail]:
+		m = mists.pop_front()
+	else:
+		m = CPUParticles3D.new()
+		m.emitting = false
+		m.one_shot = true
+		m.explosiveness = 0.9
+		m.randomness = 0.45
+		m.spread = 45.0
+		m.gravity = Vector3(0,-1.5,0)
+		m.damping_min = 1.0
+		m.damping_max = 2.5
+		m.scale_amount_min = 0.35
+		m.scale_amount_max = 0.9
+		m.color_ramp = Gradient.new()
+		m.color_ramp.colors = PackedColorArray([Color("#7a1820aa"),Color("#3a060b00")])
+		m.mesh = mist_mesh
+		m.material_override = mist_mat
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		crowd.add_child(m)
+	mists.append(m)
+	m.emitting = false
+	m.amount = 3 if detail == 1 else (5 if detail == 2 else 7)
+	m.global_position = point
+	m.lifetime = 0.28 if down else 0.22
+	m.initial_velocity_min = 0.2
+	m.initial_velocity_max = 0.9 if down else 1.4
+	m.direction = Vector3.UP + (point-player.camera.global_position).normalized() * 0.1
+	m.restart()
+	m.emitting = true
 
 func _build_splatter() -> void:
 	# A single shared surface includes the scalloped edge and satellite drops.
@@ -214,12 +299,12 @@ func _build_splatter() -> void:
 		var count := 6 if i else 36
 		var radius := (0.028 + 0.013*(i%4)) if i else 0.38
 		for j in count:
-			surface.set_color(Color("#5f0a12"))
+			surface.set_color(Color("#4b090f"))
 			surface.add_vertex(offset)
 			for k: int in [j,j+1]:
 				var a := TAU*k/count
 				var r := radius if i else radius*(1.0+0.18*sin(7*a)+0.11*cos(11*a))
-				surface.set_color(Color("#9d1420"))
+				surface.set_color(Color("#7c121c"))
 				surface.add_vertex(offset + Vector3(cos(a),0,sin(a))*r)
 	mark_mesh = surface.commit()
 
@@ -247,6 +332,7 @@ func _mark(pos: Vector3, serial: int) -> void:
 			mark.mesh = mark_mesh
 			mark.material_override = red_mat
 			mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mark.sorting_offset = -1.0
 			crowd.add_child(mark)
 		mark.global_position = pos
 		mark.rotation.y = serial * 2.4
@@ -296,19 +382,19 @@ func _draw_pulse(center: Vector2, energy: float) -> void:
 	var direction := (center-source).normalized()
 	var end := source.lerp(center,1.0-energy)
 	var start := end-direction*minf(26.0*unit,source.distance_to(end))
-	overlay.draw_line(start,end,Color(1.0,0.78,0.36,energy*0.82),maxf(1.0,2.1*unit),true)
+	overlay.draw_line(start,end,Color(1.0,0.74,0.30,energy*0.72),maxf(1.0,1.9*unit),true)
 	var radius := unit*energy
 	if detail >= 2:
 		for i in 5:
 			var drift := Vector2.RIGHT.rotated(i*TAU/5.0+shots*2.4)
-			overlay.draw_circle(source+drift*unit*(39.0-14.0*energy),2.25*radius,Color(1.0,0.68,0.25,energy))
+			overlay.draw_circle(source+drift*unit*(39.0-14.0*energy),2.1*radius,Color(1.0,0.62,0.20,energy*0.8))
 	if detail == 3:
-		overlay.draw_circle(source+Vector2(10,-14)*unit,unit*(27-8*energy),Color(0.43,0.40,0.36,0.11*energy))
+		overlay.draw_circle(source+Vector2(10,-14)*unit,unit*(24-8*energy),Color(0.50,0.44,0.38,0.10*energy))
 	var rays := 8 if detail >= 2 else 5
 	for i in rays:
 		var ray := Vector2.RIGHT.rotated(i*TAU/rays+shots*2.4)
 		var spread := ray.orthogonal()*radius*6
 		var tip := source+ray*radius*(38 if i%2 else 24)
-		overlay.draw_colored_polygon([source-spread,tip,source+spread],Color(1.0,0.58,0.14,energy))
+		overlay.draw_colored_polygon([source-spread,tip,source+spread],Color(1.0,0.56,0.16,energy*0.9))
 	overlay.draw_circle(source,13*radius,Color(1.0,0.80,0.35,energy))
 	overlay.draw_circle(source,7*radius,Color(1.0,0.96,0.78,energy))

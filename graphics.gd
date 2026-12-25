@@ -9,13 +9,13 @@ enum Field { ATLAS, SHADOW_RANGE, CASCADES, AMBIENT, LAMP_RANGE, MSAA, MIP_BIAS,
 # and pedestrian distances in metres (near, medium, draw limit).
 const WINDOWS := [
 	[1024, 42, 0, 0.52, 0, Viewport.MSAA_DISABLED, 0.65, Vector3(6, 18, 48)],
-	[2048, 81, 1, 0.46, 42, Viewport.MSAA_2X, 0.0, Vector3(7.5, 23, 56)],
-	[4096, 104, 2, 0.48, 76, Viewport.MSAA_4X, -0.35, Vector3(12, 34, 74)],
+	[2048, 84, 1, 0.44, 44, Viewport.MSAA_2X, 0.0, Vector3(8, 24, 60)],
+	[4096, 128, 2, 0.42, 84, Viewport.MSAA_4X, -0.35, Vector3(13, 36, 82)],
 ]
 const WEB := [
 	[0, 0, 0, 0.54, 0, Viewport.MSAA_DISABLED, 1.1, Vector3(4, 13, 39)],
-	[1024, 45, 0, 0.49, 24, Viewport.MSAA_2X, 0.4, Vector3(6, 18, 49)],
-	[2048, 68, 1, 0.46, 38, Viewport.MSAA_4X, 0.0, Vector3(8, 24, 56)],
+	[1024, 48, 0, 0.48, 28, Viewport.MSAA_2X, 0.35, Vector3(6, 18, 50)],
+	[2048, 72, 1, 0.44, 42, Viewport.MSAA_4X, -0.05, Vector3(9, 26, 62)],
 ]
 
 const DEFAULT_PATH := "user://graphics.cfg"
@@ -139,13 +139,35 @@ func apply(city, quality: int) -> void:
 	var advanced := not web and RenderingServer.get_current_rendering_method() == "forward_plus"
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if advanced and level == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
 	city.environment.ssao_enabled = advanced and level == 2
+	city.environment.ssao_radius = 1.1
+	city.environment.ssao_intensity = 1.6
+	city.environment.set("ssao_detail", 0.65)
+	city.environment.set("ssao_ao_channel_affect", 0.35)
+	# SSIL was measured as costly at 1080p High on RX 6600; keep SSAO as the stable AO.
+	city.environment.ssil_enabled = false
+	city.environment.set("ssil_radius", 2.0)
+	city.environment.set("ssil_intensity", 0.6)
+	city.environment.set("ssil_sharpness", 0.6)
+	city.environment.glow_enabled = advanced and level >= 1
+	city.environment.set_glow_level(1, level >= 1)
+	city.environment.set_glow_level(2, level >= 1)
+	city.environment.set_glow_level(3, level == 2)
+	city.environment.glow_intensity = 0.24 if level == 2 else 0.10
+	city.environment.glow_strength = 0.78
+	city.environment.glow_bloom = 0.02 if level == 2 else 0.0
+	city.environment.glow_hdr_threshold = 1.2
 	city.environment.ambient_light_energy = settings[Field.AMBIENT]
 	for lamp in city.lamps:
 		lamp.visible = settings[Field.LAMP_RANGE] > 0
 		lamp.distance_fade_enabled = true
 		lamp.distance_fade_begin = settings[Field.LAMP_RANGE]
 		lamp.distance_fade_length = 6.0
+		lamp.shadow_enabled = advanced and level == 2 and settings[Field.LAMP_RANGE] > 0
 	city.sun.shadow_enabled = settings[Field.ATLAS] > 0
+	city.sun.shadow_bias = 0.035
+	city.sun.shadow_normal_bias = 1.2
+	city.sun.shadow_blur = 0.9 if level >= 2 else 0.45
+	city.sun.directional_shadow_blend_splits = level >= 1
 	if city.sun.shadow_enabled:
 		RenderingServer.directional_shadow_atlas_set_size(settings[Field.ATLAS], false)
 		city.sun.directional_shadow_max_distance = settings[Field.SHADOW_RANGE]
@@ -153,7 +175,7 @@ func apply(city, quality: int) -> void:
 	var crowd = city.get_node("Peatones")
 	crowd.lod_distances = settings[Field.LOD]
 	if touch_web and mobile_economy:
-		crowd.lod_distances = Vector3(3.2, 8.5, 27.0)
+		crowd.lod_distances = Vector3(3.2,8.5,27.0)
 	crowd.shared_material.set_shader_parameter("mip_bias", settings[Field.MIP_BIAS])
 	var fine := not web and level == 2 and OS.has_feature("windows")
 	crowd.shared_material.set_shader_parameter("fine_detail", fine)
