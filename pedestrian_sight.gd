@@ -19,9 +19,19 @@ func _bone(row: int, bone: int, p: Vector3) -> Vector3:
 
 func _pose(npc: Dictionary, bone: int, p: Vector3) -> Vector3:
 	var gait: Color = npc.gait
-	# A negative gait speed is the frozen reaction/fall stride (see crowd.gd);
-	# mirror the shader exactly so hitboxes stay on the visible body.
-	var phase := fposmod(-1.0-gait.g,1.0)*32.0 if gait.g < 0.0 else fposmod(crowd.walk_time*gait.g + gait.r,1.0)*32.0
+	# Mirror the shader's effective stride: frozen during reactions (the dict
+	# gait stays positive there), frozen-phase for falls, else the walk cycle
+	# scaled by any wound speed factor, exactly as crowd packs it per frame.
+	var phase_frac: float
+	if npc.has("reaction") and npc.has("reaction_phase"):
+		phase_frac = float(npc.reaction_phase)
+	elif gait.g < 0.0:
+		phase_frac = fposmod(-1.0-gait.g,1.0)
+	elif npc.has("stride_phase"):
+		phase_frac = float(npc.stride_phase)
+	else:
+		phase_frac = fposmod(crowd.walk_time*gait.g + gait.r,1.0)
+	var phase := phase_frac*32.0
 	var first := int(npc.type)*32
 	var a := _bone(first+int(phase),bone,p)
 	var b := _bone(first+(int(phase)+1)%32,bone,p)
@@ -156,7 +166,18 @@ func _classify_boxes(origin: Vector3, dir: Vector3, boxes: Array, max_t: float) 
 		if entry < float(best.entry):
 			best = {"entry":entry,"zone":int(box[3]),"side":int(box[4])}
 	if float(best.entry) >= 1e8:
-		return {}
+		# No capsule entered (e.g. through the gap between the legs): fall
+		# back to the nearest capsule instead of a generic torso point.
+		var end := origin+dir*max_t
+		var near := {"miss":1e9,"zone":Reactions.ZONE_TORSO,"side":0,"point":origin}
+		for box in boxes:
+			var pair := Geometry3D.get_closest_points_between_segments(origin,end,box[0],box[1])
+			var miss: float = pair[0].distance_to(pair[1]) - float(box[2])
+			if miss < float(near.miss):
+				near = {"miss":miss,"zone":int(box[3]),"side":int(box[4]),"point":pair[0]}
+		if float(near.miss) > 0.6:
+			return {}
+		return {"zone":int(near.zone),"side":int(near.side),"point":near.point}
 	best.point = origin+dir*float(best.entry)
 	return best
 

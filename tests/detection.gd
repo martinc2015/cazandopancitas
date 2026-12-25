@@ -122,9 +122,15 @@ func run() -> void:
 	sample.tall = 0.92
 	check(is_equal_approx(detector.sight.head_position(sample).y,head.y*0.92), "Escala individual")
 	sample.tall = 1.0
+	var _old_stride = sample.get("stride_phase", null)
+	sample["stride_phase"] = float(sample.get("stride_phase", crowd.walk_time * 2.5)) + 0.2
 	crowd.walk_time += 0.2
 	check(not detector.sight.head_position(sample).is_equal_approx(head),"La cabeza acompaña la marcha")
 	crowd.walk_time -= 0.2
+	if _old_stride == null:
+		sample.erase("stride_phase")
+	else:
+		sample["stride_phase"] = _old_stride
 	check(detector.Sight.faded(sample,Vector3(0,1.7,0.2)), "Interior oculto")
 	check(not detector.Sight.faded(sample,Vector3(0,1.7,1.0)), "Visible a un metro")
 	player.position = goal - player.head.position - Vector3(0,0,15)

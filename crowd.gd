@@ -76,6 +76,8 @@ var active_falls: Array[int] = []
 func _current_phase(npc: Dictionary) -> float:
 	if npc.has("reaction_phase"):
 		return float(npc.reaction_phase)
+	if npc.has("stride_phase"):
+		return float(npc.stride_phase)
 	var gait: Color = npc.gait
 	return fposmod(walk_time*gait.g + gait.r,1.0) if gait.g >= 0.0 else fposmod(-1.0-gait.g,1.0)
 
@@ -118,6 +120,8 @@ func receive_hit(npc: Dictionary, zone: int, side: int, shot_dir: Vector3, hit_p
 		return {"already_down":false,"defeated_now":false,"zone":zone,"side":side,"plan":plan}
 	# Lethal: start the procedural fall. The gait stride freezes at the pose
 	# it had when hit (or at the reaction freeze if already staggering).
+	plan.fall_dir = _deflect_from_obstacles(Vector2(npc.render_pos.x,npc.render_pos.y),Vector3(plan.fall_dir))
+	plan.lean_dir = plan.fall_dir
 	npc.fall_plan = plan
 	npc.fall_phase = _current_phase(npc)
 	npc.fall_axis = plan.fall_dir
@@ -161,6 +165,30 @@ static func _quat_axis_angle(q: Quaternion) -> Array:
 		return [Vector3.UP,0.0]
 	return [Vector3(q.x,q.y,q.z)/s,angle]
 
+# Rotate the planned fall direction away from scenery within body length,
+# so a fall across a narrow alley aligns along it instead of wedging.
+func _deflect_from_obstacles(pos: Vector2, fall_dir: Vector3) -> Vector3:
+	if navigation == null:
+		return fall_dir
+	var rects: Array = navigation.query(Rect2(pos-Vector2(1.9,1.9),Vector2(3.8,3.8))).values()
+	if rects.is_empty():
+		return fall_dir
+	for angle in [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]:
+		var dir := fall_dir.rotated(Vector3.UP,angle)
+		var blocked := false
+		for rect: Rect2 in rects:
+			var grown := rect.grow(0.1)
+			for step_i in range(1, 19):
+				var p := pos + Vector2(dir.x,dir.z)*(0.1*float(step_i))
+				if grown.has_point(p):
+					blocked = true
+					break
+			if blocked:
+				break
+		if not blocked:
+			return dir
+	return fall_dir
+
 func _start_fall_sim(npc: Dictionary, plan: Dictionary) -> void:
 	var q_start := Basis(Vector3.UP,float(npc.fall_yaw)).get_rotation_quaternion()
 	var q_target := _fall_end_basis(plan).get_rotation_quaternion()
@@ -203,31 +231,43 @@ func fall_pose_current(npc: Dictionary) -> Transform3D:
 
 # Keep a falling body out of registered scenery (buildings, props, transit
 # columns): push the root out of any 2D obstacle the head or feet enter.
-func _push_out_obstacles(origin: Vector3, head: Vector3) -> Vector3:
+func _push_out_obstacles(origin: Vector3, basis: Basis) -> Vector3:
 	if navigation == null:
 		return origin
-	var area := Rect2(Vector2(origin.x,origin.z)-Vector2(1.9,1.9),Vector2(3.8,3.8))
-	for rect: Rect2 in navigation.query(area).values():
-		var grown := rect.grow(0.18)
-		for point in [Vector2(head.x,head.z),Vector2(origin.x,origin.z)]:
-			if grown.has_point(point):
-				var left: float = point.x-rect.position.x
-				var right: float = rect.end.x-point.x
-				var top: float = point.y-rect.position.y
-				var bottom: float = rect.end.y-point.y
-				var push := Vector2.ZERO
-				var m := minf(minf(left,right),minf(top,bottom))
-				if m == left:
-					push.x = -left-0.18
-				elif m == right:
-					push.x = right+0.18
-				elif m == top:
-					push.y = -top-0.18
-				else:
-					push.y = bottom+0.18
-				origin.x += push.x
-				origin.z += push.y
-				head = head+Vector3(push.x,0,push.y)
+	# Several passes with shrinking margins: pushing out of one rect can
+	# re-enter a neighbour, and in a gap narrower than body-plus-margins the
+	# wide margin oscillates forever — the small margin converges to a
+	# contact pose whose centerline points stay outside every rect.
+	for margin in [0.18, 0.04]:
+		for _pass in 3:
+			var moved := false
+			var area := Rect2(Vector2(origin.x,origin.z)-Vector2(1.9,1.9),Vector2(3.8,3.8))
+			var rects: Array = navigation.query(area).values()
+			for rect: Rect2 in rects:
+				var grown := rect.grow(margin)
+				var sample := [origin+basis*Vector3(0,1.72,0.05),origin+basis*Vector3(0,0.92,0.02),origin]
+				for point3 in sample:
+					var point := Vector2(point3.x,point3.z)
+					if grown.has_point(point):
+						var left: float = point.x-rect.position.x
+						var right: float = rect.end.x-point.x
+						var top: float = point.y-rect.position.y
+						var bottom: float = rect.end.y-point.y
+						var push := Vector2.ZERO
+						var m := minf(minf(left,right),minf(top,bottom))
+						if m == left:
+							push.x = -left-margin
+						elif m == right:
+							push.x = right+margin
+						elif m == top:
+							push.y = -top-margin
+						else:
+							push.y = bottom+margin
+						origin.x += push.x
+						origin.z += push.y
+						moved = true
+			if not moved:
+				break
 	return origin
 
 # One physics tick of the falling root: PD torque toward the planned landing
@@ -246,7 +286,9 @@ func _step_fall(npc: Dictionary, delta: float) -> bool:
 	var err_angle := float(err[1])
 	var stagger := float(plan.stagger)
 	var ramp_end := stagger+(0.10 if int(plan.zone) == Reactions.ZONE_HEAD else 0.18)
-	var gain := float(plan.torque)*3.0*smoothstep(stagger*0.4,ramp_end,float(sim.t))
+	# Motion starts at once (a frozen stagger reads as a statue); the ramp
+	# only brings the torque to full as the fall commits.
+	var gain := float(plan.torque)*3.0*lerpf(0.3,1.0,smoothstep(stagger*0.4,ramp_end,float(sim.t)))
 	w += err_axis*err_angle*gain*delta
 	w *= exp(-delta*(0.9 if err_angle > 0.4 else 2.6))
 	var max_w := 6.5
@@ -256,24 +298,22 @@ func _step_fall(npc: Dictionary, delta: float) -> bool:
 		q = (Quaternion(w.normalized(),w.length()*delta)*q).normalized()
 	var origin: Vector3 = sim.origin
 	var vel: Vector3 = sim.vel
-	var floor_y := surface_height(Vector2(origin.x,origin.z))
 	var basis := Basis(q).scaled_local(Vector3(npc.wide,npc.tall,npc.wide))
 	var min_y := 1e9
 	for cx in [BODY_BOX.position.x,BODY_BOX.end.x]:
 		for cy in [BODY_BOX.position.y,BODY_BOX.end.y]:
 			for cz in [BODY_BOX.position.z,BODY_BOX.end.z]:
 				min_y = minf(min_y,(basis*Vector3(cx,cy,cz)).y)
-	var contact := origin.y+min_y < floor_y+0.02
-	vel = vel.move_toward(Vector3.ZERO,float(plan.friction)*delta*(1.0 if contact or err_angle < 0.7 else 0.25))
+	var contact := origin.y+min_y < surface_height(Vector2(origin.x,origin.z))+0.02 or err_angle < 0.7
+	vel = vel.move_toward(Vector3.ZERO,float(plan.friction)*delta*(1.0 if contact else 0.25))
 	origin += vel*delta
 	# The feet pivot stays planted: the root height follows the lowest corner
 	# exactly, so it rises mid-tip and settles back without hovering.
 	origin.y = surface_height(Vector2(origin.x,origin.z))-min_y
-	contact = true
-	var head := origin+basis*Vector3(0,1.72,0.05)
-	if (int(float(sim.t)*60.0)+serial) % 3 == 0:
-		origin = _push_out_obstacles(origin,head)
+	if (int(float(sim.t)*60.0)+serial) % 3 == 0 or err_angle < 0.35:
+		origin = _push_out_obstacles(origin,basis)
 	origin.y = surface_height(Vector2(origin.x,origin.z))-min_y
+	contact = true
 	if contact and int(sim.bounces) < 2:
 		var along := err_axis*w.dot(err_axis)
 		if along.length() > 1.8 and err_angle < 0.55:
@@ -286,7 +326,7 @@ func _step_fall(npc: Dictionary, delta: float) -> bool:
 	sim.w = w
 	sim.vel = vel
 	sim.origin = origin
-	if contact and err_angle < 0.18 and w.length() < 1.2:
+	if contact and err_angle < 0.12 and w.length() < 1.0:
 		sim.settle_t = float(sim.settle_t)+delta
 	else:
 		sim.settle_t = 0.0
@@ -302,8 +342,13 @@ func _step_fall(npc: Dictionary, delta: float) -> bool:
 				for cz in [BODY_BOX.position.z,BODY_BOX.end.z]:
 					target_min_y = minf(target_min_y,(rest*Vector3(cx,cy,cz)).y)
 		origin.y = surface_height(Vector2(origin.x,origin.z))-target_min_y
+		# Final scenery push-out with the snapped orientation, so the frozen
+		# pose never rests inside a wall or prop.
+		origin = _push_out_obstacles(origin,rest)
+		origin.y = surface_height(Vector2(origin.x,origin.z))-target_min_y
 		npc.rest_pose = Transform3D(rest,origin)
 		defeated[serial] = 1.0
+		npc.erase("fall_sim")
 		return true
 	return false
 
@@ -542,6 +587,16 @@ func _advance(npc: Dictionary, delta: float) -> void:
 	if delta > 0.0:
 		var rate := wrapf(float(npc.yaw)-previous_yaw,-PI,PI)/delta
 		npc.yaw_rate = lerpf(float(npc.get("yaw_rate",0.0)),rate,0.35)
+		# Stride phase is an accumulator so wound speed factors slow the gait
+		# cycle in step with travel instead of skating at the original rate.
+		# It freezes during a reaction, matching the frozen shader stride.
+		if not npc.has("reaction"):
+			if not npc.has("stride_phase"):
+				var g0: Color = npc.get("gait",Color(0,0,0,0))
+				npc.stride_phase = fposmod(walk_time*g0.g+g0.r,1.0) if g0.g > 0.001 else 0.0
+			var gait_c: Color = npc.get("gait",Color(0,0,0,0))
+			var freq: float = gait_c.g*speed_factor if gait_c.g > 0.001 else eff_speed/(1.23*float(npc.get("wide",1.0)))
+			npc.stride_phase = fposmod(float(npc.stride_phase)+delta*freq,1.0)
 	npc.route_velocity = forward * eff_speed
 	npc.travel = travel
 	npc.route_pos = here
@@ -583,6 +638,7 @@ func _physics_process(delta: float) -> void:
 				# Resume the frozen stride phase-seamlessly at the normal speed.
 				gait.r = fposmod(float(npc.reaction_phase)-walk_time*gait.g,1.0)
 				npc.gait = gait
+				npc.stride_phase = float(npc.reaction_phase)
 				npc.erase("reaction")
 				npc.erase("reaction_t")
 				npc.erase("reaction_phase")
@@ -775,10 +831,14 @@ func _push_visible(npc: Dictionary, here: Vector2, level: int) -> void:
 		gait.g = -1.0-float(npc.reaction_phase)-2.0*float(npc.reaction.code)
 	elif npc.has("limp_legs"):
 		# A wounded leg keeps a slight rolling limp after the flinch ends.
-		var limp_phase := fposmod(walk_time*gait.g+gait.r,1.0)
+		var limp_phase := float(npc.stride_phase) if npc.has("stride_phase") else fposmod(walk_time*gait.g+gait.r,1.0)
 		var sway := 0.055*clampf(float(npc.limp_legs),0.0,1.0)*sin(TAU*limp_phase)
 		rot = Basis(Vector3.UP,npc.yaw)*Basis(Vector3(0,0,1),sway)
 		rot = rot.scaled_local(Vector3(npc.wide,npc.tall,npc.wide))
+	if gait.g >= 0.0 and npc.has("stride_phase"):
+		# Repack the phase seed so the shader stride matches the accumulator
+		# (and therefore the wound travel speed) exactly.
+		gait.r = fposmod(float(npc.stride_phase)-walk_time*gait.g,1.0)
 	batches[style].set_instance_custom_data(slot,gait)
 	batches[style].set_instance_transform(slot,Transform3D(rot,origin))
 
