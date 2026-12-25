@@ -101,11 +101,11 @@ func run() -> void:
 	action._update_quality()
 	for i in 12:
 		action._burst(Vector3.ZERO)
-	check(action.effects.size() == 9 and action.effects.back().amount == 52 and action.blaster.detail == 3,"Alto: ráfagas y carcasa detalladas con tope")
+	check(action.effects.size() == 9 and action.effects.back().amount == 62 and action.blaster.detail == 3,"Alto: ráfagas y carcasa detalladas con tope")
 	action.graphics.level = 0
 	action._update_quality()
 	action._burst(Vector3.ZERO)
-	check(action.effects.size() == 4 and action.effects.back().amount == 10 and action.blaster.detail == 0,"Bajo: reutilización y menor carga")
+	check(action.effects.size() == 4 and action.effects.back().amount == 12 and action.blaster.detail == 0,"Bajo: reutilización y menor carga")
 	player.touch_mode = false
 	player.touch_controls = null
 	touch.queue_free()
@@ -131,7 +131,7 @@ func run() -> void:
 	for i in 16:
 		action.shoot()
 	check(action.shots == shot_count+16 and action.total == score and action.hit > 0,"Impactos repetidos sin puntos duplicados")
-	check(action.mark_by_serial[npc.serial] == mark and action.marks.size() == 1 and is_equal_approx(float(mark.get_meta("volume")),1.85),"Mancha acumulada y limitada")
+	check(action.mark_by_serial[npc.serial] == mark and action.marks.size() == 1 and is_equal_approx(float(mark.get_meta("volume")),2.4),"Mancha acumulada y limitada")
 	check(action.effects.size() <= action.BURST_LIMITS[action.detail],"Gotas bajo el tope gráfico")
 	city.get_node("Pausa")._return_to_menu()
 	await scene_changed

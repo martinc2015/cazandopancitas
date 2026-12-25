@@ -5,8 +5,8 @@ const STEP := 0.115
 # Economy / mobile / desktop medium / desktop high. Both the burst pools
 # and the number of particles per burst are capped.
 const BURST_LIMITS := [4,5,7,9]
-const DROP_COUNTS := [10,18,34,52]
-const MARK_LIMITS := [10,20,34,44]
+const DROP_COUNTS := [12,22,40,62]
+const MARK_LIMITS := [14,26,44,60]
 const Graphics := preload("res://graphics.gd")
 const PULSE := 0.11
 const CONFIRM := 0.18
@@ -47,23 +47,24 @@ func setup(p: CharacterBody3D, people: Node3D, settings: Graphics) -> void:
 	sound.volume_db = -7.0
 	add_child(sound)
 	red_mat.vertex_color_use_as_albedo = true
-	red_mat.albedo_color = Color("#7a0d16")
-	red_mat.roughness = 0.92
-	red_mat.metallic = 0.02
+	red_mat.albedo_color = Color("#ffffff")
+	red_mat.roughness = 0.78
+	red_mat.metallic = 0.0
 	red_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	red_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	mist_mat.albedo_color = Color("#6d1018c8")
+	mist_mat.vertex_color_use_as_albedo = true
+	mist_mat.albedo_color = Color("#ffffff")
 	mist_mat.roughness = 1.0
 	mist_mat.metallic = 0.0
 	mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mist_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	drop_mesh.radius = 0.028
-	drop_mesh.height = 0.082
+	drop_mesh.radius = 0.046
+	drop_mesh.height = 0.12
 	drop_mesh.radial_segments = 5
 	drop_mesh.rings = 2
-	mist_mesh.radius = 0.055
-	mist_mesh.height = 0.11
+	mist_mesh.radius = 0.06
+	mist_mesh.height = 0.12
 	mist_mesh.radial_segments = 4
 	mist_mesh.rings = 1
 	_build_splatter()
@@ -221,19 +222,19 @@ func _burst(point: Vector3, down := false) -> void:
 		p = CPUParticles3D.new()
 		p.emitting = false
 		p.one_shot = true
-		p.explosiveness = 0.96
-		p.randomness = 0.35
-		p.spread = 64.0
-		p.gravity = Vector3(0,-10.5,0)
-		p.damping_min = 2.0
-		p.damping_max = 5.5
+		p.explosiveness = 0.98
+		p.randomness = 0.3
+		p.spread = 78.0
+		p.gravity = Vector3(0,-9.5,0)
+		p.damping_min = 1.2
+		p.damping_max = 3.2
 		p.angle_min = -180.0
 		p.angle_max = 180.0
-		p.scale_amount_min = 0.28
-		p.scale_amount_max = 1.15
+		p.scale_amount_min = 0.38
+		p.scale_amount_max = 1.35
 		p.particle_flag_align_y = true
 		p.color_ramp = Gradient.new()
-		p.color_ramp.colors = PackedColorArray([Color("#7a1018"),Color("#3a060b")])
+		p.color_ramp.colors = PackedColorArray([Color("#a1121d"),Color("#5a0a12")])
 		p.mesh = drop_mesh
 		p.material_override = red_mat
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -242,13 +243,13 @@ func _burst(point: Vector3, down := false) -> void:
 	p.emitting = false
 	p.amount = DROP_COUNTS[detail]
 	p.global_position = point
-	p.lifetime = 0.78 if down else 0.54
-	p.initial_velocity_min = 0.45 if down else 1.1
-	p.initial_velocity_max = 2.2 if down else 3.6
-	p.scale_amount_min = 0.24 if down else 0.28
-	p.scale_amount_max = 0.95 if down else 1.15
-	p.spread = 72.0 if down else 58.0
-	p.direction = Vector3.UP + (point-player.camera.global_position).normalized() * 0.18 if down else (point-player.camera.global_position).normalized() + Vector3.UP * 0.55
+	p.lifetime = 0.92 if down else 0.64
+	p.initial_velocity_min = 0.6 if down else 1.3
+	p.initial_velocity_max = 2.8 if down else 4.2
+	p.scale_amount_min = 0.3 if down else 0.38
+	p.scale_amount_max = 1.1 if down else 1.35
+	p.spread = 84.0 if down else 72.0
+	p.direction = Vector3.UP + (point-player.camera.global_position).normalized() * 0.22 if down else (point-player.camera.global_position).normalized() + Vector3.UP * 0.6
 	p.restart()
 	p.emitting = true
 	_spawn_mist(point,down)
@@ -263,28 +264,28 @@ func _spawn_mist(point: Vector3, down := false) -> void:
 		m = CPUParticles3D.new()
 		m.emitting = false
 		m.one_shot = true
-		m.explosiveness = 0.9
-		m.randomness = 0.45
-		m.spread = 45.0
-		m.gravity = Vector3(0,-1.5,0)
-		m.damping_min = 1.0
-		m.damping_max = 2.5
-		m.scale_amount_min = 0.35
-		m.scale_amount_max = 0.9
+		m.explosiveness = 0.92
+		m.randomness = 0.4
+		m.spread = 52.0
+		m.gravity = Vector3(0,-1.2,0)
+		m.damping_min = 0.8
+		m.damping_max = 2.0
+		m.scale_amount_min = 0.4
+		m.scale_amount_max = 1.1
 		m.color_ramp = Gradient.new()
-		m.color_ramp.colors = PackedColorArray([Color("#7a1820aa"),Color("#3a060b00")])
+		m.color_ramp.colors = PackedColorArray([Color("#8f1a22cc"),Color("#4a080d00")])
 		m.mesh = mist_mesh
 		m.material_override = mist_mat
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		crowd.add_child(m)
 	mists.append(m)
 	m.emitting = false
-	m.amount = 3 if detail == 1 else (5 if detail == 2 else 7)
+	m.amount = 4 if detail == 1 else (7 if detail == 2 else 10)
 	m.global_position = point
-	m.lifetime = 0.28 if down else 0.22
-	m.initial_velocity_min = 0.2
-	m.initial_velocity_max = 0.9 if down else 1.4
-	m.direction = Vector3.UP + (point-player.camera.global_position).normalized() * 0.1
+	m.lifetime = 0.34 if down else 0.28
+	m.initial_velocity_min = 0.25
+	m.initial_velocity_max = 1.1 if down else 1.7
+	m.direction = Vector3.UP + (point-player.camera.global_position).normalized() * 0.12
 	m.restart()
 	m.emitting = true
 
@@ -297,14 +298,14 @@ func _build_splatter() -> void:
 		var angle := i * 2.4
 		var offset := Vector3(cos(angle),0,sin(angle)) * (0.57 + 0.09*sin(i)) if i else Vector3.ZERO
 		var count := 6 if i else 36
-		var radius := (0.028 + 0.013*(i%4)) if i else 0.38
+		var radius := (0.03 + 0.014*(i%4)) if i else 0.4
 		for j in count:
-			surface.set_color(Color("#4b090f"))
+			surface.set_color(Color("#6a0d14"))
 			surface.add_vertex(offset)
 			for k: int in [j,j+1]:
 				var a := TAU*k/count
 				var r := radius if i else radius*(1.0+0.18*sin(7*a)+0.11*cos(11*a))
-				surface.set_color(Color("#7c121c"))
+				surface.set_color(Color("#a51622"))
 				surface.add_vertex(offset + Vector3(cos(a),0,sin(a))*r)
 	mark_mesh = surface.commit()
 
@@ -321,7 +322,7 @@ func _mark(pos: Vector3, serial: int) -> void:
 	if is_instance_valid(mark):
 		# One bounded, slowly spreading stain per actor, not one mesh per shot.
 		marks.erase(mark)
-		volume = minf(2.65 if detail >= 2 else 1.85,float(mark.get_meta("volume",1.0))+0.17)
+		volume = minf(3.4 if detail >= 2 else 2.4,float(mark.get_meta("volume",1.0))+0.22)
 		_forget_mark(mark)
 	else:
 		if marks.size() >= MARK_LIMITS[detail]:
@@ -332,18 +333,17 @@ func _mark(pos: Vector3, serial: int) -> void:
 			mark.mesh = mark_mesh
 			mark.material_override = red_mat
 			mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mark.sorting_offset = -1.0
 			crowd.add_child(mark)
 		mark.global_position = pos
 		mark.rotation.y = serial * 2.4
-		mark.scale = Vector3(0.2,1,0.15)
+		mark.scale = Vector3(0.28,1,0.2)
 	marks.append(mark)
 	mark.set_meta("serial",serial)
 	mark.set_meta("volume",volume)
 	mark_by_serial[serial] = mark
 	var spread := mark.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	mark.set_meta("spread",spread)
-	spread.tween_property(mark,"scale",Vector3(1.32*volume,1,0.85*volume),0.42)
+	spread.tween_property(mark,"scale",Vector3(1.45*volume,1,0.95*volume),0.55)
 
 func _update_blaster() -> void:
 	var sz := overlay.size
