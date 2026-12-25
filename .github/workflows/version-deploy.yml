@@ -70,6 +70,7 @@ jobs:
           run_checked detection --script res://tests/detection.gd
           run_checked dlc --script res://tests/dlc.gd
           run_checked dlc3 --script res://tests/dlc3.gd
+          run_checked reactions --script res://tests/reactions.gd
           run_checked graphics --script res://tests/graphics.gd
           run_checked skins --script res://tests/skins_gallery.gd
           mkdir -p "$RUNNER_TEMP/cazando-pages"

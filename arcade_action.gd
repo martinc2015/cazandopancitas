@@ -106,7 +106,7 @@ func _physics_process(delta: float) -> void:
 
 func _target_pose(npc: Dictionary) -> Array[Vector3]:
 	if crowd.defeated.has(npc.serial):
-		var pose: Transform3D = npc.get("rest_pose",crowd._fall_pose(npc,crowd.defeated[npc.serial]))
+		var pose: Transform3D = crowd.fall_pose_current(npc)
 		return [pose*Vector3(0,1.02,0),pose*Vector3(0,1.63,0),pose*Vector3(0,0.12,0)]
 	return [sight.body_center(npc),sight.head_position(npc),sight.body_feet(npc)]
 
@@ -152,14 +152,19 @@ func shoot() -> void:
 	_update_blaster()
 	var npc := candidate()
 	if not npc.is_empty():
-		var point := _target_pose(npc)[0]
-		var first: bool = crowd.defeat(npc)
+		var cam_pos: Vector3 = player.camera.global_position
+		var cam_dir: Vector3 = -player.camera.global_transform.basis.z.normalized()
+		var hit_info: Dictionary = sight.classify_hit(npc,cam_pos,cam_dir)
+		var point: Vector3 = hit_info.get("point",_target_pose(npc)[0])
+		var result: Dictionary = crowd.receive_hit(npc,int(hit_info.get("zone",1)),int(hit_info.get("side",0)),cam_dir,point)
+		var first: bool = bool(result.defeated_now)
 		if first:
 			total += 1
 		hit = CONFIRM
-		_burst(point,not first)
+		_burst(point,bool(result.already_down))
 		var feet := Vector3(npc.render_pos.x,npc.floor_y+0.016,npc.render_pos.y)
-		var stain: Vector3 = feet + npc.fall_axis * 0.75 if first else Vector3(point.x,feet.y,point.z)
+		var on_ground: bool = first or bool(result.already_down)
+		var stain: Vector3 = feet + npc.fall_axis * 0.75 if on_ground and npc.has("fall_axis") else Vector3(point.x,feet.y,point.z)
 		_mark(stain,npc.serial)
 	overlay.queue_redraw()
 
@@ -182,7 +187,7 @@ func _burst(point: Vector3, down := false) -> void:
 		p.scale_amount_max = 1.25
 		p.particle_flag_align_y = true
 		p.color_ramp = Gradient.new()
-		p.color_ramp.colors = PackedColorArray([Color("#ff3043"),Color("#830b30")])
+		p.color_ramp.colors = PackedColorArray([Color("#9d0d16"),Color("#470209")])
 		p.mesh = drop_mesh
 		p.material_override = red_mat
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -209,12 +214,12 @@ func _build_splatter() -> void:
 		var count := 6 if i else 36
 		var radius := (0.028 + 0.013*(i%4)) if i else 0.38
 		for j in count:
-			surface.set_color(Color("#830b25"))
+			surface.set_color(Color("#5f0a12"))
 			surface.add_vertex(offset)
 			for k: int in [j,j+1]:
 				var a := TAU*k/count
 				var r := radius if i else radius*(1.0+0.18*sin(7*a)+0.11*cos(11*a))
-				surface.set_color(Color("#ce1732"))
+				surface.set_color(Color("#9d1420"))
 				surface.add_vertex(offset + Vector3(cos(a),0,sin(a))*r)
 	mark_mesh = surface.commit()
 

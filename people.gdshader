@@ -89,6 +89,12 @@ void vertex(){
 	VERTEX.x+=posture*.018*sin(phase*.19635)*smoothstep(.15,1.3,VERTEX.y);
 	NORMAL=normalize(mat3(m)*NORMAL)*vec3(-1,1,-1);
 	if(down){
+		// Packed hit code: whole 2.0 steps above the frozen phase (crowd.gd).
+		float hit_code=floor((-1.-INSTANCE_CUSTOM.g)*.5);
+		float hit_zone=floor(hit_code/10.);
+		float hit_rem=hit_code-hit_zone*10.;
+		float hit_variant=floor(hit_rem/2.);
+		float hit_side=mod(hit_rem,2.)>.5?1.:-1.;
 		// Fold at the knees and hips as the MultiMesh tilts. The feet and
 		// shoulder line settle separately, without another animation texture.
 		float up=clamp(normalize(MODEL_MATRIX[1].xyz).y,0.,1.);
@@ -100,6 +106,50 @@ void vertex(){
 		VERTEX.z-=.16*bend*smoothstep(.99,1.68,VERTEX.y);
 		// Ease the trailing foot down to the street instead of clipping through it.
 		VERTEX.z=mix(VERTEX.z,min(VERTEX.z,.165),1.-smoothstep(0.,.25,up));
+		if(hit_code>.5){
+			// Per-zone folds: head snap, torso curl, wounded-leg fold harder
+			// than the healthy one, and the hit arm clutching to the torso.
+			float zone_head=1.-smoothstep(0.,.1,abs(hit_zone));
+			float zone_torso=1.-smoothstep(0.,.1,abs(hit_zone-1.));
+			float zone_legs=1.-smoothstep(0.,.1,abs(hit_zone-2.));
+			float zone_arms=1.-smoothstep(0.,.1,abs(hit_zone-3.));
+			float zone_feet=1.-smoothstep(0.,.1,abs(hit_zone-4.));
+			float settle_f=1.-up;
+			float transient=bend*1.6+settle_f;
+			float snap_head=zone_head*(.09+.02*hit_variant)*transient;
+			float headw=smoothstep(1.40,1.58,VERTEX.y);
+			float snap_dir=mod(hit_variant,2.)<.5?-1.:1.;
+			VERTEX.z+=snap_dir*snap_head*headw;
+			VERTEX.x+=hit_side*snap_head*.5*headw;
+			VERTEX.y-=snap_head*.4*headw;
+			float curl_t=zone_torso*(.05+.02*hit_variant)*transient;
+			float spinew=smoothstep(.95,1.45,VERTEX.y);
+			float curl_dir=mod(hit_variant,3.)<1.5?1.:-1.;
+			VERTEX.z+=curl_dir*curl_t*spinew;
+			VERTEX.x+=hit_side*curl_t*.4*spinew;
+			VERTEX.y-=curl_t*.6*spinew;
+			float side_match=.35+.65*step(0.,VERTEX.x*hit_side);
+			float knee_w=(1.-smoothstep(.40,.95,VERTEX.y))*smoothstep(.05,.40,VERTEX.y);
+			float zone_legall=max(zone_legs,zone_feet);
+			float leg_fold=zone_legall*side_match*(.08+.025*hit_variant)*transient;
+			VERTEX.z-=leg_fold*knee_w*1.6;
+			VERTEX.y-=leg_fold*knee_w*.7;
+			float hip_w=smoothstep(.55,.95,VERTEX.y)*(1.-smoothstep(.95,1.05,VERTEX.y));
+			VERTEX.z-=leg_fold*hip_w*.8;
+			// A ruined foot folds the whole shin back and buckles both knees.
+			float foot_w=(1.-smoothstep(.06,.26,VERTEX.y))*side_match;
+			float foot_fold=zone_feet*(.10+.03*hit_variant)*transient;
+			VERTEX.z-=foot_fold*foot_w*1.8;
+			VERTEX.y-=foot_fold*foot_w*.5;
+			VERTEX.z-=foot_fold*knee_w*.9;
+			float arm_w=step(.14,abs(VERTEX.x))*(.35+.65*step(0.,VERTEX.x*hit_side))*smoothstep(.85,1.05,VERTEX.y)*(1.-smoothstep(1.45,1.58,VERTEX.y));
+			float clutch=zone_arms*(.07+.02*hit_variant)*transient;
+			VERTEX.x-=sign(VERTEX.x)*clutch*arm_w*1.4;
+			VERTEX.y+=clutch*arm_w*.9;
+			VERTEX.z-=clutch*arm_w*.7;
+			float shoulder_w=step(1.25,VERTEX.y)*step(.10,abs(VERTEX.x))*step(0.,VERTEX.x*hit_side);
+			VERTEX.y-=zone_arms*.05*settle_f*shoulder_w;
+		}
 	}
 }
 void fragment(){

@@ -2,6 +2,8 @@ extends Node3D
 ## Shared glTF meshes and GPU skinning. See ARTE_PEATONES.md.
 # Includes the full stride, arm swing, head and the largest body scale.
 const BODY_BOUNDS := AABB(Vector3(-1.1, -0.25, -1.1), Vector3(2.2, 2.65, 2.2))
+# Real torso/limb extents for fall ground contact (BODY_BOUNDS is culling only).
+const BODY_BOX := AABB(Vector3(-0.21, -0.02, -0.16), Vector3(0.42, 1.80, 0.32))
 const WALK_OFFSET := 7.70
 const DISTANT_DRAW_M := 56.0
 const BASE_PEDESTRIAN_COUNT := 528
@@ -14,6 +16,7 @@ const PAVEMENT := 0.1455
 const MARKET_TOP := 0.29
 const GRID_STEP := 48.0
 const Paths := preload("res://pedestrian_paths.gd")
+const Reactions := preload("res://hit_reactions.gd")
 const SPACE_CELL := 1.60
 const SPACE_TARGET := 0.82
 const PASSING_GAP := 0.74
@@ -66,19 +69,266 @@ var walk_time := 0.0
 var dirty := false
 const FALL_SECONDS := 0.78
 var defeated := {}
+# Serials with a live root simulation; entries leave the list when the body
+# settles and its rest pose is frozen, so idle corpses cost nothing per tick.
+var active_falls: Array[int] = []
+
+func _current_phase(npc: Dictionary) -> float:
+	if npc.has("reaction_phase"):
+		return float(npc.reaction_phase)
+	var gait: Color = npc.gait
+	return fposmod(walk_time*gait.g + gait.r,1.0) if gait.g >= 0.0 else fposmod(-1.0-gait.g,1.0)
+
+func _limp_speed(npc: Dictionary) -> float:
+	var limp := clampf(float(npc.get("limp_legs",0.0)),0.0,1.0)
+	return 1.0-0.5*limp
+
+# Apply one hit: damage by zone, a non-lethal reaction (stagger/limp) when the
+# character survives, or a falling simulation when it does not.
+func receive_hit(npc: Dictionary, zone: int, side: int, shot_dir: Vector3, hit_point: Vector3) -> Dictionary:
+	var serial: int = npc.serial
+	if defeated.has(serial):
+		return {"already_down":true,"defeated_now":false,"zone":zone,"side":side,"plan":npc.get("fall_plan",{})}
+	var seq := int(npc.get("shot_seq",0))+1
+	npc.shot_seq = seq
+	var velocity: Vector2 = npc.get("route_velocity",Vector2.ZERO)
+	var hp := int(npc.get("hp",100))
+	var distance := 6.0
+	if is_instance_valid(player) and player is Node3D:
+		distance = clampf(Vector3(hit_point.x,0,hit_point.z).distance_to(Vector3(player.global_position.x,0,player.global_position.z)),0.5,60.0)
+	var plan := Reactions.plan(zone,side,serial,seq,float(npc.yaw),shot_dir,velocity,float(npc.get("yaw_rate",0.0)),hp,distance)
+	# Progressive leg failure: a second hit on the already wounded leg
+	# removes support entirely, whatever hit points remain.
+	if zone == Reactions.ZONE_LEGS and side != 0 and int(npc.get("wounded_leg_side",0)) == side and not bool(plan.lethal):
+		plan.lethal = true
+		plan.hp_after = 0
+		plan.duration = float(plan.stagger)+0.62
+	npc.hp = int(plan.hp_after)
+	npc.hit_plan = plan
+	if zone == Reactions.ZONE_LEGS:
+		npc.limp_legs = clampf(float(npc.get("limp_legs",0.0))+float(plan.damage)/100.0,0.0,1.0)
+		if not bool(plan.lethal):
+			npc.wounded_leg_side = side
+	if not bool(plan.lethal):
+		npc.reaction = plan
+		npc.reaction_t = 0.0
+		npc.reaction_phase = _current_phase(npc)
+		npc.speed_factor = float(plan.speed_factor)
+		dirty = true
+		return {"already_down":false,"defeated_now":false,"zone":zone,"side":side,"plan":plan}
+	# Lethal: start the procedural fall. The gait stride freezes at the pose
+	# it had when hit (or at the reaction freeze if already staggering).
+	npc.fall_plan = plan
+	npc.fall_phase = _current_phase(npc)
+	npc.fall_axis = plan.fall_dir
+	npc.fall_turn = float(plan.twist)
+	npc.fall_yaw = float(npc.yaw)
+	npc.erase("reaction")
+	npc.erase("reaction_t")
+	npc.erase("reaction_phase")
+	npc.erase("rest_pose")
+	npc.contacts.clear()
+	defeated[serial] = 0.0
+	_start_fall_sim(npc,plan)
+	if not active_falls.has(serial):
+		active_falls.append(serial)
+	dirty = true
+	return {"already_down":false,"defeated_now":true,"zone":zone,"side":side,"plan":plan}
 
 func defeat(npc: Dictionary) -> bool:
-	if defeated.has(npc.serial):
-		return false
-	defeated[npc.serial] = 0.0
-	var gait: Color = npc.gait
-	npc.fall_phase = fposmod(walk_time*gait.g + gait.r,1.0)
-	# Alternate a slight left/right twist without changing the route RNG.
-	npc.fall_turn = 0.32 if int(npc.serial)%2 else -0.32
-	npc.fall_axis = Basis(Vector3.UP,npc.yaw + npc.fall_turn).z
-	npc.contacts.clear()
-	dirty = true
-	return true
+	# Backwards-compatible one-hit torso defeat toward the legacy fall side.
+	var shot_dir := Basis(Vector3.UP,float(npc.yaw)).z
+	var result := receive_hit(npc,Reactions.ZONE_TORSO,0,shot_dir,Vector3(npc.render_pos.x,float(npc.floor_y)+1.1,npc.render_pos.y))
+	return bool(result.defeated_now)
+
+static func _fall_end_basis(plan: Dictionary) -> Basis:
+	var up := Vector3(plan.fall_dir).normalized()
+	var right := Vector3.UP.cross(up)
+	if right.length() < 0.01:
+		right = Vector3.RIGHT
+	right = right.normalized()
+	var basis := Basis(right,up,right.cross(up).normalized())
+	var roll := float(plan.get("roll",0.0))
+	return Basis(up,roll)*basis if absf(roll) > 0.001 else basis
+
+static func _quat_axis_angle(q: Quaternion) -> Array:
+	q = q.normalized()
+	if q.w < 0.0:
+		q = Quaternion(-q.x,-q.y,-q.z,-q.w)
+	var angle := 2.0*acos(clampf(q.w,-1.0,1.0))
+	var s := sqrt(maxf(0.0,1.0-q.w*q.w))
+	if s < 0.0001 or angle < 0.0001:
+		return [Vector3.UP,0.0]
+	return [Vector3(q.x,q.y,q.z)/s,angle]
+
+func _start_fall_sim(npc: Dictionary, plan: Dictionary) -> void:
+	var q_start := Basis(Vector3.UP,float(npc.fall_yaw)).get_rotation_quaternion()
+	var q_target := _fall_end_basis(plan).get_rotation_quaternion()
+	var err := _quat_axis_angle(q_target*q_start.inverse())
+	var axis: Vector3 = err[0]
+	# Head hits collapse dry: a stronger opening impulse, no wind-up.
+	var imp_mul := 0.62 if int(plan.zone) == Reactions.ZONE_HEAD else 0.45
+	var w := axis*(float(err[1])*float(plan.impulse)*imp_mul)
+	var velocity: Vector2 = npc.get("route_velocity",Vector2.ZERO)
+	if velocity.length() > 0.25:
+		var vel_dir := Vector3(velocity.x,0,velocity.y).normalized()
+		w += Vector3.UP.cross(vel_dir).normalized()*(velocity.length()*0.45)
+	var vel := Vector3(plan.push_vec)
+	vel.x += velocity.x*0.32
+	vel.z += velocity.y*0.32
+	vel.y = 0.0
+	npc.fall_sim = {
+		"q":q_start,"q_target":q_target,"w":w,"vel":vel,
+		"origin":Vector3(npc.render_pos.x,float(npc.floor_y),npc.render_pos.y),
+		"t":0.0,"settle_t":0.0,"bounces":0,
+	}
+
+func _sim_pose(npc: Dictionary) -> Transform3D:
+	var sim: Dictionary = npc.fall_sim
+	var plan: Dictionary = npc.get("fall_plan",{})
+	var basis: Basis = Basis(sim.q)
+	var buckle := 0.0
+	var stagger := float(plan.get("stagger",0.1))
+	if stagger > 0.01 and float(sim.t) < stagger+0.25:
+		buckle = float(plan.get("buckle",0.0))*sin(PI*clampf(float(sim.t)/(stagger+0.25),0.0,1.0))
+	var scale := Vector3(npc.wide,float(npc.tall)*(1.0-buckle),npc.wide)
+	return Transform3D(basis.scaled_local(scale),sim.origin)
+
+func fall_pose_current(npc: Dictionary) -> Transform3D:
+	if npc.has("rest_pose"):
+		return npc.rest_pose
+	if npc.has("fall_sim"):
+		return _sim_pose(npc)
+	return _fall_pose(npc,float(defeated.get(npc.serial,1.0)))
+
+# Keep a falling body out of registered scenery (buildings, props, transit
+# columns): push the root out of any 2D obstacle the head or feet enter.
+func _push_out_obstacles(origin: Vector3, head: Vector3) -> Vector3:
+	if navigation == null:
+		return origin
+	var area := Rect2(Vector2(origin.x,origin.z)-Vector2(1.9,1.9),Vector2(3.8,3.8))
+	for rect: Rect2 in navigation.query(area).values():
+		var grown := rect.grow(0.18)
+		for point in [Vector2(head.x,head.z),Vector2(origin.x,origin.z)]:
+			if grown.has_point(point):
+				var left: float = point.x-rect.position.x
+				var right: float = rect.end.x-point.x
+				var top: float = point.y-rect.position.y
+				var bottom: float = rect.end.y-point.y
+				var push := Vector2.ZERO
+				var m := minf(minf(left,right),minf(top,bottom))
+				if m == left:
+					push.x = -left-0.18
+				elif m == right:
+					push.x = right+0.18
+				elif m == top:
+					push.y = -top-0.18
+				else:
+					push.y = bottom+0.18
+				origin.x += push.x
+				origin.z += push.y
+				head = head+Vector3(push.x,0,push.y)
+	return origin
+
+# One physics tick of the falling root: PD torque toward the planned landing
+# orientation (gain ramps in after the stagger), ground contact with a small
+# damped bounce, slide friction and scenery push-out. Returns true on settle.
+func _step_fall(npc: Dictionary, delta: float) -> bool:
+	var sim: Dictionary = npc.fall_sim
+	var plan: Dictionary = npc.fall_plan
+	var serial: int = npc.serial
+	sim.t = float(sim.t)+delta
+	var q: Quaternion = sim.q
+	var w: Vector3 = sim.w
+	var q_target: Quaternion = sim.q_target
+	var err := _quat_axis_angle(q_target*q.inverse())
+	var err_axis: Vector3 = err[0]
+	var err_angle := float(err[1])
+	var stagger := float(plan.stagger)
+	var ramp_end := stagger+(0.10 if int(plan.zone) == Reactions.ZONE_HEAD else 0.18)
+	var gain := float(plan.torque)*3.0*smoothstep(stagger*0.4,ramp_end,float(sim.t))
+	w += err_axis*err_angle*gain*delta
+	w *= exp(-delta*(0.9 if err_angle > 0.4 else 2.6))
+	var max_w := 6.5
+	if w.length() > max_w:
+		w = w.normalized()*max_w
+	if w.length() > 0.001:
+		q = (Quaternion(w.normalized(),w.length()*delta)*q).normalized()
+	var origin: Vector3 = sim.origin
+	var vel: Vector3 = sim.vel
+	var floor_y := surface_height(Vector2(origin.x,origin.z))
+	var basis := Basis(q).scaled_local(Vector3(npc.wide,npc.tall,npc.wide))
+	var min_y := 1e9
+	for cx in [BODY_BOX.position.x,BODY_BOX.end.x]:
+		for cy in [BODY_BOX.position.y,BODY_BOX.end.y]:
+			for cz in [BODY_BOX.position.z,BODY_BOX.end.z]:
+				min_y = minf(min_y,(basis*Vector3(cx,cy,cz)).y)
+	var contact := origin.y+min_y < floor_y+0.02
+	vel = vel.move_toward(Vector3.ZERO,float(plan.friction)*delta*(1.0 if contact or err_angle < 0.7 else 0.25))
+	origin += vel*delta
+	# The feet pivot stays planted: the root height follows the lowest corner
+	# exactly, so it rises mid-tip and settles back without hovering.
+	origin.y = surface_height(Vector2(origin.x,origin.z))-min_y
+	contact = true
+	var head := origin+basis*Vector3(0,1.72,0.05)
+	if (int(float(sim.t)*60.0)+serial) % 3 == 0:
+		origin = _push_out_obstacles(origin,head)
+	origin.y = surface_height(Vector2(origin.x,origin.z))-min_y
+	if contact and int(sim.bounces) < 2:
+		var along := err_axis*w.dot(err_axis)
+		if along.length() > 1.8 and err_angle < 0.55:
+			w -= along*(1.0+float(plan.bounce))
+			sim.bounces = int(sim.bounces)+1
+			vel *= 0.6
+	if contact and err_angle < 0.3:
+		w *= exp(-delta*3.0)
+	sim.q = q
+	sim.w = w
+	sim.vel = vel
+	sim.origin = origin
+	if contact and err_angle < 0.18 and w.length() < 1.2:
+		sim.settle_t = float(sim.settle_t)+delta
+	else:
+		sim.settle_t = 0.0
+	defeated[serial] = clampf(float(sim.t)/FALL_SECONDS,0.0,1.0)
+	if float(sim.settle_t) > 0.08 or float(sim.t) > 1.8:
+		# Snap the last few degrees into the planned landing orientation and
+		# lift the root back into exact ground contact before freezing.
+		q = q_target
+		var rest := Basis(q).scaled_local(Vector3(npc.wide,npc.tall,npc.wide))
+		var target_min_y := 1e9
+		for cx in [BODY_BOX.position.x,BODY_BOX.end.x]:
+			for cy in [BODY_BOX.position.y,BODY_BOX.end.y]:
+				for cz in [BODY_BOX.position.z,BODY_BOX.end.z]:
+					target_min_y = minf(target_min_y,(rest*Vector3(cx,cy,cz)).y)
+		origin.y = surface_height(Vector2(origin.x,origin.z))-target_min_y
+		npc.rest_pose = Transform3D(rest,origin)
+		defeated[serial] = 1.0
+		return true
+	return false
+
+func _reaction_pose(npc: Dictionary) -> Transform3D:
+	var plan: Dictionary = npc.reaction
+	var tt := clampf(float(npc.reaction_t)/maxf(float(plan.duration),0.01),0.0,1.0)
+	var env := smoothstep(0.0,0.18,tt)*(1.0-smoothstep(0.55,1.0,tt))
+	var lean_dir: Vector3 = plan.lean_dir
+	var rot := Basis(Vector3.UP,float(npc.yaw)+float(plan.twist)*0.5*env)
+	if lean_dir.length() > 0.01:
+		var axis := Vector3.UP.cross(lean_dir.normalized())
+		if axis.length() > 0.01:
+			var lean_amt := float(plan.lean)*env
+			if int(plan.zone) == Reactions.ZONE_LEGS:
+				# Unbalance grows in stumbling pulses toward the wounded leg.
+				lean_amt *= 1.0+0.30*sin(tt*11.0)*(1.0-tt)
+			rot = Basis(axis,lean_amt)*rot
+	var limp := clampf(float(npc.get("limp_legs",0.0)),0.0,1.0)
+	if limp > 0.01:
+		rot = rot*Basis(Vector3(0,0,1),0.05*limp*sin(walk_time*7.0))
+	var origin := Vector3(npc.render_pos.x,float(npc.floor_y),npc.render_pos.y)
+	origin += lean_dir.normalized()*(0.12*env)
+	var buckle := float(plan.buckle)*smoothstep(0.0,0.25,tt)*(1.0-0.55*smoothstep(0.5,1.0,tt))
+	var scale := Vector3(npc.wide,float(npc.tall)*(1.0-buckle),npc.wide)
+	return Transform3D(rot.scaled_local(scale),origin)
 var space_grid := {}
 var space_bins: Array[Array] = []
 var space_tick := 0
@@ -280,13 +530,19 @@ func route_at(i: int) -> Dictionary:
 # Sample by distance so that corners and detours preserve walking speed.
 func _advance(npc: Dictionary, delta: float) -> void:
 	var curve: Curve2D = npc.curve
-	var travel := fmod(npc.travel + delta*npc.speed,npc.length)
+	var speed_factor := clampf(float(npc.get("speed_factor",1.0)),0.0,1.0)
+	var eff_speed := float(npc.speed)*speed_factor
+	var travel := fmod(npc.travel + delta*eff_speed,npc.length)
 	var here := curve.sample_baked(travel)
 	var ahead := curve.sample_baked(fmod(travel+0.18,npc.length))
 	var forward := (ahead-here).normalized()
 	var yaw := atan2(-forward.x,-forward.y)
-	npc.yaw = lerp_angle(npc.yaw,yaw,minf(1.0,delta*10.0)) if delta > 0 else yaw
-	npc.route_velocity = forward * float(npc.speed)
+	var previous_yaw := float(npc.get("yaw",yaw))
+	npc.yaw = lerp_angle(previous_yaw,yaw,minf(1.0,delta*10.0)) if delta > 0 else yaw
+	if delta > 0.0:
+		var rate := wrapf(float(npc.yaw)-previous_yaw,-PI,PI)/delta
+		npc.yaw_rate = lerpf(float(npc.get("yaw_rate",0.0)),rate,0.35)
+	npc.route_velocity = forward * eff_speed
 	npc.travel = travel
 	npc.route_pos = here
 	npc.at = here.y if npc.along_z else here.x
@@ -308,9 +564,9 @@ func _physics_process(delta: float) -> void:
 	var draw_range_squared := lod_distances.z*lod_distances.z
 	for npc in walkers:
 		if defeated.has(npc.serial):
-			var progress: float = defeated[npc.serial]
-			if progress < 1.0:
-				defeated[npc.serial] = minf(1.0,progress+delta/FALL_SECONDS)
+			if active_falls.has(npc.serial) and npc.has("fall_sim"):
+				if _step_fall(npc,delta):
+					active_falls.erase(npc.serial)
 			var down_distance: float = npc.render_pos.distance_squared_to(target)
 			if down_distance <= draw_range_squared:
 				if down_distance <= (sight_range + 2.0)*(sight_range + 2.0):
@@ -319,6 +575,22 @@ func _physics_process(delta: float) -> void:
 				in_range.append(npc)
 			continue
 		_advance(npc,delta)
+		if npc.has("reaction"):
+			var plan: Dictionary = npc.reaction
+			npc.reaction_t = float(npc.reaction_t)+delta
+			if float(npc.reaction_t) >= float(plan.duration):
+				var gait: Color = npc.gait
+				# Resume the frozen stride phase-seamlessly at the normal speed.
+				gait.r = fposmod(float(npc.reaction_phase)-walk_time*gait.g,1.0)
+				npc.gait = gait
+				npc.erase("reaction")
+				npc.erase("reaction_t")
+				npc.erase("reaction_phase")
+				npc.speed_factor = _limp_speed(npc)
+			else:
+				npc.speed_factor = float(plan.speed_factor)
+		elif npc.has("limp_legs"):
+			npc.speed_factor = _limp_speed(npc)
 		var here: Vector2 = npc.route_pos
 		var distance_squared := here.distance_squared_to(target)
 		if distance_squared <= working_range_squared:
@@ -483,37 +755,70 @@ func _push_visible(npc: Dictionary, here: Vector2, level: int) -> void:
 	var origin := Vector3(here.x,npc.floor_y,here.y)
 	if defeated.has(npc.serial):
 		var t: float = defeated[npc.serial]
-		if not npc.has("rest_pose"):
-			var pose := _fall_pose(npc,t)
-			rot = pose.basis
-			origin = pose.origin
-			if t >= 1.0:
-				npc.rest_pose = pose
-		else:
-			rot = npc.rest_pose.basis
-			origin = npc.rest_pose.origin
-		# Negative speed encodes a frozen stride, preserving the appearance channels.
+		var pose := fall_pose_current(npc)
+		rot = pose.basis
+		origin = pose.origin
+		# Negative speed encodes a frozen stride; whole 2.0 steps of extra
+		# offset pack the hit code (zone/variant/side) for the shader folds
+		# without changing the frozen phase the shader derives from fract().
 		var phase: float = npc.fall_phase
 		var rest := 0.28 if phase < 0.5 else 0.78
-		gait.g = -1.0-lerpf(phase,rest,smoothstep(0.06,0.65,t))
+		var code := int((npc.get("fall_plan",{}) as Dictionary).get("code",0)) if npc.has("fall_plan") else 0
+		gait.g = -1.0-lerpf(phase,rest,smoothstep(0.06,0.65,t))-2.0*float(code)
 		# Include the horizontal figure in this batch's culling bounds.
 		batch_bounds[style] = batch_bounds[style].merge(AABB(origin-Vector3(2.0,0.2,2.0),Vector3(4.0,2.6,4.0)))
+	elif npc.has("reaction"):
+		var pose := _reaction_pose(npc)
+		rot = pose.basis
+		origin = pose.origin
+		# Freeze the stride mid-flinch; crowd restores gait.r when it ends.
+		gait.g = -1.0-float(npc.reaction_phase)-2.0*float(npc.reaction.code)
+	elif npc.has("limp_legs"):
+		# A wounded leg keeps a slight rolling limp after the flinch ends.
+		var limp_phase := fposmod(walk_time*gait.g+gait.r,1.0)
+		var sway := 0.055*clampf(float(npc.limp_legs),0.0,1.0)*sin(TAU*limp_phase)
+		rot = Basis(Vector3.UP,npc.yaw)*Basis(Vector3(0,0,1),sway)
+		rot = rot.scaled_local(Vector3(npc.wide,npc.tall,npc.wide))
 	batches[style].set_instance_custom_data(slot,gait)
 	batches[style].set_instance_transform(slot,Transform3D(rot,origin))
 
-# Brief stagger, accelerating descent, then a small damped rebound.
+# Parametric preview of the planned fall at progress t (0..1 of FALL_SECONDS).
+# The live simulation in _step_fall is authoritative on screen; this pure form
+# stays in sync with the same plan and guarantees basis.y == fall_axis at t=1.
 func _fall_pose(npc: Dictionary, t: float) -> Transform3D:
-	var stagger := sin(PI*minf(t/0.30,1.0))
-	var drop := clampf((t-0.10)/0.62,0.0,1.0)
-	var settle := clampf((t-0.72)/0.28,0.0,1.0)
-	var bounce := sin(PI*settle)*(1.0-settle)
-	var lean := 0.11*stagger + PI*0.5*drop*drop - 0.085*bounce
-	var turn: float = npc.fall_turn*smoothstep(0.0,0.72,t)
-	var rot := Basis(Vector3.UP,npc.yaw+turn)*Basis(Vector3.RIGHT,lean)
-	var origin := Vector3(npc.render_pos.x,npc.floor_y,npc.render_pos.y)
-	origin += npc.fall_axis*(0.08*stagger-0.25*drop)
-	origin.y += 0.175*sin(lean)*npc.wide + 0.045*bounce
-	return Transform3D(rot.scaled_local(Vector3(npc.wide,npc.tall,npc.wide)),origin)
+	var origin := Vector3(npc.render_pos.x,float(npc.floor_y),npc.render_pos.y)
+	if not npc.has("fall_plan"):
+		# Legacy staged fall for a defeat recorded before plans existed.
+		var stagger := sin(PI*minf(t/0.30,1.0))
+		var drop := clampf((t-0.10)/0.62,0.0,1.0)
+		var settle := clampf((t-0.72)/0.28,0.0,1.0)
+		var bounce := sin(PI*settle)*(1.0-settle)
+		var lean := 0.11*stagger + PI*0.5*drop*drop - 0.085*bounce
+		var turn: float = float(npc.get("fall_turn",0.0))*smoothstep(0.0,0.72,t)
+		var yaw := float(npc.get("fall_yaw",npc.yaw))
+		var rot := Basis(Vector3.UP,yaw+turn)*Basis(Vector3.RIGHT,lean)
+		var axis: Vector3 = npc.get("fall_axis",Basis(Vector3.UP,yaw).z)
+		origin += axis*(0.08*stagger-0.25*drop)
+		origin.y += 0.175*sin(lean)*npc.wide + 0.045*bounce
+		return Transform3D(rot.scaled_local(Vector3(npc.wide,npc.tall,npc.wide)),origin)
+	var plan: Dictionary = npc.fall_plan
+	var stagger_frac := clampf(float(plan.stagger)/FALL_SECONDS,0.0,0.6)
+	var p := clampf((t-stagger_frac)/maxf(1.0-stagger_frac,0.01),0.0,1.0)
+	var ease := pow(p,1.7)
+	var q_start := Basis(Vector3.UP,float(npc.get("fall_yaw",npc.yaw))).get_rotation_quaternion()
+	var q_target := _fall_end_basis(plan).get_rotation_quaternion()
+	var q := q_start.slerp(q_target,clampf(ease,0.0,1.0))
+	var settle := clampf((t-0.78)/0.22,0.0,1.0)
+	var bounce := sin(PI*settle)*(1.0-settle)*float(plan.bounce)*0.35
+	if absf(bounce) > 0.001:
+		var axis := Vector3.UP.cross(Vector3(plan.fall_dir)).normalized()
+		if axis.length() > 0.01:
+			q = (Quaternion(axis,bounce)*q).normalized()
+	var buckle_env := sin(PI*clampf(t/maxf(stagger_frac+0.2,0.01),0.0,1.0)) if t < stagger_frac+0.2 else 0.0
+	var scale := Vector3(npc.wide,float(npc.tall)*(1.0-float(plan.buckle)*buckle_env*(1.0-ease)),npc.wide)
+	origin += Vector3(plan.push_vec)*ease*0.35
+	origin.y += float(plan.rest_h)*sin(PI*0.5*clampf(ease,0.0,1.0))
+	return Transform3D(Basis(q).scaled_local(scale),origin)
 
 static func mesh_asset(style: int, level: int) -> String:
 	return "res://assets/peatones/humano_%02d_%s.res" % [style,["cerca","medio","lejos"][level]]

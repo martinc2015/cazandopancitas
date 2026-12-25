@@ -2,6 +2,7 @@ extends RefCounted
 ## Read the same two animation frames as people.gdshader, only for a target
 ## or walkers intersecting the narrow corridor between the eye and the target.
 const Crowd := preload("res://crowd.gd")
+const Reactions := preload("res://hit_reactions.gd")
 var crowd: Crowd
 var palette: Image
 
@@ -18,7 +19,9 @@ func _bone(row: int, bone: int, p: Vector3) -> Vector3:
 
 func _pose(npc: Dictionary, bone: int, p: Vector3) -> Vector3:
 	var gait: Color = npc.gait
-	var phase := fposmod(crowd.walk_time*gait.g + gait.r,1.0)*32.0
+	# A negative gait speed is the frozen reaction/fall stride (see crowd.gd);
+	# mirror the shader exactly so hitboxes stay on the visible body.
+	var phase := fposmod(-1.0-gait.g,1.0)*32.0 if gait.g < 0.0 else fposmod(crowd.walk_time*gait.g + gait.r,1.0)*32.0
 	var first := int(npc.type)*32
 	var a := _bone(first+int(phase),bone,p)
 	var b := _bone(first+(int(phase)+1)%32,bone,p)
@@ -76,6 +79,117 @@ func _intersects(npc: Dictionary, eye: Vector3, goal: Vector3) -> bool:
 		if _capsule(a,b,shoulder,elbow,0.063) or _capsule(a,b,elbow,hand,0.05):
 			return true
 	return false
+
+# Independent capsule hitboxes per body zone, tested against the shot ray in
+# the same posed space the shader draws. Returns zone/side/world hit point.
+func _standing_hitboxes(npc: Dictionary) -> Array:
+	var boxes := []
+	var neck := _transform(npc)*_pose(npc,1,Vector3(0,1.36,0.02))
+	var crown := _transform(npc)*_pose(npc,2,Vector3(0,1.70,0.05))
+	boxes.append([neck,crown,0.145,Reactions.ZONE_HEAD,0])
+	var waist := _transform(npc)*_pose(npc,0,Vector3(0,0.90,0.01))
+	var chest := _transform(npc)*_pose(npc,1,Vector3(0,1.34,0.02))
+	boxes.append([waist,chest,0.205,Reactions.ZONE_TORSO,0])
+	for side in [1,-1]:
+		var arm := 6 if side == 1 else 12
+		var shoulder := _transform(npc)*_pose(npc,arm,Vector3(side*0.19,1.40,0.03))
+		var elbow := _transform(npc)*_pose(npc,arm,Vector3(side*0.25,1.16,0.025))
+		var hand := _transform(npc)*_pose(npc,arm+1,Vector3(side*0.29,0.94,0.18))
+		boxes.append([shoulder,elbow,0.075,Reactions.ZONE_ARMS,side])
+		boxes.append([elbow,hand,0.065,Reactions.ZONE_ARMS,side])
+		var thigh := 3 if side == 1 else 9
+		var calf := 4 if side == 1 else 10
+		var hip := _transform(npc)*_pose(npc,0,Vector3(side*0.10,0.92,0.01))
+		var knee := _transform(npc)*_pose(npc,thigh,Vector3(side*0.11,0.48,0.03))
+		var ankle := _transform(npc)*_pose(npc,calf,Vector3(side*0.11,0.07,0.02))
+		boxes.append([hip,knee,0.095,Reactions.ZONE_LEGS,side])
+		boxes.append([knee,ankle,0.075,Reactions.ZONE_LEGS,side])
+		var foot_bone := 5 if side == 1 else 11
+		var toe := _transform(npc)*_pose(npc,foot_bone,Vector3(side*0.11,0.04,0.20))
+		boxes.append([ankle,toe,0.07,Reactions.ZONE_FEET,side])
+	return boxes
+
+func _down_hitboxes() -> Array:
+	# Model-space capsules in the lying rest pose.
+	var boxes := [[Vector3(0,1.40,0.03),Vector3(0,1.72,0.05),0.15,Reactions.ZONE_HEAD,0],
+		[Vector3(0,0.90,0.02),Vector3(0,1.36,0.02),0.22,Reactions.ZONE_TORSO,0]]
+	for side in [1,-1]:
+		boxes.append([Vector3(side*0.20,1.40,0.03),Vector3(side*0.27,1.16,0.08),0.08,Reactions.ZONE_ARMS,side])
+		boxes.append([Vector3(side*0.11,0.92,0.01),Vector3(side*0.11,0.48,0.04),0.10,Reactions.ZONE_LEGS,side])
+		boxes.append([Vector3(side*0.11,0.48,0.04),Vector3(side*0.11,0.07,0.02),0.08,Reactions.ZONE_LEGS,side])
+		boxes.append([Vector3(side*0.11,0.07,0.02),Vector3(side*0.11,0.04,0.20),0.07,Reactions.ZONE_FEET,side])
+	return boxes
+
+# Exact ray-vs-capsule entry: march the ray against each segment (coarse
+# step plus bisection). The first capsule entered wins, which is how a real
+# shot picks a swung arm in front of the torso — or the torso in front of a
+# raised/back arm — instead of whichever capsule is merely widest.
+static func _seg_distance(p: Vector3, a: Vector3, b: Vector3) -> float:
+	var ab := b-a
+	var denom := ab.length_squared()
+	var t := 0.0 if denom < 0.000001 else clampf((p-a).dot(ab)/denom,0.0,1.0)
+	return p.distance_to(a+ab*t)
+
+static func _ray_entry(origin: Vector3, dir: Vector3, a: Vector3, b: Vector3, radius: float, max_t: float) -> float:
+	var step := 0.05
+	var t := 0.0
+	var prev := 0.0
+	while t <= max_t:
+		if _seg_distance(origin+dir*t,a,b) <= radius:
+			var lo := prev
+			var hi := t
+			for _i in 10:
+				var mid := (lo+hi)*0.5
+				if _seg_distance(origin+dir*mid,a,b) <= radius:
+					hi = mid
+				else:
+					lo = mid
+			return hi
+		prev = t
+		t += step
+	return 1e9
+
+func _classify_boxes(origin: Vector3, dir: Vector3, boxes: Array, max_t: float) -> Dictionary:
+	var best := {"entry":1e9,"zone":Reactions.ZONE_TORSO,"side":0}
+	for box in boxes:
+		var entry := _ray_entry(origin,dir,box[0],box[1],float(box[2]),max_t)
+		if entry < float(best.entry):
+			best = {"entry":entry,"zone":int(box[3]),"side":int(box[4])}
+	if float(best.entry) >= 1e8:
+		return {}
+	best.point = origin+dir*float(best.entry)
+	return best
+
+func classify_hit(npc: Dictionary, origin: Vector3, dir: Vector3) -> Dictionary:
+	var best := {"zone":Reactions.ZONE_TORSO,"side":0,"point":body_center(npc)}
+	if crowd.defeated.has(npc.serial):
+		var pose: Transform3D = crowd.fall_pose_current(npc)
+		var inv := pose.affine_inverse()
+		var local_origin := inv*origin
+		var local_dir: Vector3 = (inv*(origin+dir)-local_origin).normalized()
+		var win := _classify_boxes(local_origin,local_dir,_down_hitboxes(),local_origin.length()+3.0)
+		if win.is_empty():
+			return best
+		best.zone = win.zone
+		best.side = win.side
+		best.point = pose*win.point
+		return best
+	var npc_pos := Vector3(npc.render_pos.x,float(npc.floor_y)+1.0,npc.render_pos.y)
+	var win := _classify_boxes(origin,dir,_standing_hitboxes(npc),origin.distance_to(npc_pos)+2.5)
+	if win.is_empty():
+		# The crosshair box already validated the target; keep the old torso aim.
+		var center := body_center(npc)
+		var t := (center-origin).dot(dir)
+		best.point = origin + dir*maxf(t,0.0)
+		return best
+	best.zone = win.zone
+	best.side = win.side
+	best.point = win.point
+	if int(best.zone) == Reactions.ZONE_HEAD or int(best.zone) == Reactions.ZONE_TORSO:
+		var hit_point: Vector3 = best.point
+		var local: Vector3 = _transform(npc).affine_inverse()*hit_point
+		best.side = 1 if local.x > 0.09 else (-1 if local.x < -0.09 else 0)
+	return best
 
 func blocked(eye: Vector3, goal: Vector3, serial: int) -> bool:
 	var start := Vector2(eye.x,eye.z)
